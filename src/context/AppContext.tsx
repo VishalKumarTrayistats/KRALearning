@@ -74,7 +74,7 @@ import {
   INITIAL_TEAM_MEMBERS,
   LEGACY_DEMO_REPO_IDS,
 } from '../data/seedData';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
+import { auth, db, googleProvider, handleFirestoreError, isFirebaseConfigured, OperationType } from '../lib/firebase';
 import { formatAuthError, resolveAuthIdentity } from '../utils/authHelpers';
 import { safeReadJson } from '../utils/http';
 import {
@@ -1757,6 +1757,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   useEffect(() => {
+    if (!isFirebaseConfigured) {
+      setAuthReady(true);
+      setCloudSynced(false);
+      return;
+    }
     const unsub = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
@@ -1771,6 +1776,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const signInWithGoogle = useCallback(
     async (options?: { suppressErrorToast?: boolean }): Promise<{ ok: boolean; error?: string }> => {
+      if (!isFirebaseConfigured) {
+        const msg = 'Firebase authentication is not configured.';
+        if (!options?.suppressErrorToast) {
+          pushToast({
+            type: 'error',
+            title: 'Google sign-in unavailable',
+            description: msg,
+          });
+        }
+        return { ok: false, error: msg };
+      }
       try {
         await signInWithPopup(auth, googleProvider);
         pushToast({
@@ -1796,7 +1812,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const signOut = useCallback(async () => {
     try {
-      if (auth.currentUser) {
+      if (auth?.currentUser) {
         await firebaseSignOut(auth);
       }
     } catch {
