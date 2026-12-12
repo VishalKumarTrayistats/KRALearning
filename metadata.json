@@ -1,0 +1,6 @@
+{
+  "name": "AI Code Reviewer",
+  "description": "Enterprise AI-powered GitHub Pull Request code review platform combining deterministic static analysis, Gemini structured code auditing, quality scoring, and team governance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,257 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Private user account profile isolated by owner UID and Admin access.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["Admin", "Tech Lead", "Developer", "Reviewer"] },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "role", "status", "createdAt", "updatedAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "Single-organization settings, review thresholds, and AI model configuration.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "plan": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "defaultLanguage": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "qualityScoreThreshold": { "type": "number" },
+        "autoReview": { "type": "boolean" },
+        "inlineComments": { "type": "boolean" },
+        "includeSuggestions": { "type": "boolean" },
+        "failOnHighSeverity": { "type": "boolean" },
+        "defaultModel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "thinkingLevel": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH"] },
+        "timeoutMs": { "type": "number" },
+        "maxRetries": { "type": "number" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name",
+        "plan",
+        "defaultLanguage",
+        "qualityScoreThreshold",
+        "autoReview",
+        "inlineComments",
+        "includeSuggestions",
+        "failOnHighSeverity",
+        "defaultModel",
+        "thinkingLevel",
+        "timeoutMs",
+        "maxRetries",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrgMember": {
+      "title": "OrgMember",
+      "description": "Organization member directory record without exposing raw PII email addresses.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "handle": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["Admin", "Tech Lead", "Developer", "Reviewer"] },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "prsReviewed": { "type": "number" },
+        "avgScore": { "type": "number" },
+        "findingsRaised": { "type": "number" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "handle", "role", "status", "prsReviewed", "avgScore", "findingsRaised", "ownerId", "createdAt", "updatedAt"]
+    },
+    "Repository": {
+      "title": "Repository",
+      "description": "Connected GitHub repository with review configuration and quality metrics.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "defaultBranch": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "language": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "prCount": { "type": "number" },
+        "findingCount": { "type": "number" },
+        "qualityScore": { "type": "number" },
+        "autoReview": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["connected", "paused", "disconnected"] },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "fullName", "defaultBranch", "language", "prCount", "findingCount", "qualityScore", "autoReview", "status", "ownerId", "createdAt", "updatedAt"]
+    },
+    "PullRequest": {
+      "title": "PullRequest",
+      "description": "Pull request metadata, diff summary, AI review status, and human review outcome.",
+      "type": "object",
+      "properties": {
+        "prNumber": { "type": "number" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "repoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "repoName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sourceBranch": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "targetBranch": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "filesChanged": { "type": "number" },
+        "additions": { "type": "number" },
+        "deletions": { "type": "number" },
+        "commitsCount": { "type": "number" },
+        "qualityScore": { "type": "number" },
+        "reviewStatus": { "type": "string", "enum": ["queued", "in_progress", "ai_reviewed", "needs_review", "failed"] },
+        "outcome": { "type": "string", "enum": ["open", "approved", "changes_requested", "closed"] },
+        "reviewDurationSec": { "type": "number" },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["prNumber", "title", "repoId", "repoName", "authorName", "sourceBranch", "targetBranch", "filesChanged", "additions", "deletions", "commitsCount", "qualityScore", "reviewStatus", "outcome", "reviewDurationSec", "summary", "ownerId", "createdAt", "updatedAt"]
+    },
+    "ReviewFinding": {
+      "title": "ReviewFinding",
+      "description": "Individual AI or static-analysis code finding attached to a pull request.",
+      "type": "object",
+      "properties": {
+        "prId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "prNumber": { "type": "number" },
+        "repoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "repoName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "severity": { "type": "string", "enum": ["critical", "high", "medium", "low", "informational"] },
+        "category": { "type": "string", "enum": ["security", "performance", "correctness", "maintainability", "code_style", "testing", "architecture"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "whyItMatters": { "type": "string", "maxLength": 1000 },
+        "filePath": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "lineNumber": { "type": "number" },
+        "source": { "type": "string", "enum": ["gemini", "static_analysis"] },
+        "confidence": { "type": "number" },
+        "status": { "type": "string", "enum": ["open", "resolved", "false_positive"] },
+        "suggestedFixBefore": { "type": "string", "maxLength": 2000 },
+        "suggestedFixAfter": { "type": "string", "maxLength": 2000 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["prId", "prNumber", "repoId", "repoName", "severity", "category", "title", "description", "filePath", "lineNumber", "source", "confidence", "status", "ownerId", "createdAt", "updatedAt"]
+    },
+    "FindingNote": {
+      "title": "FindingNote",
+      "description": "Internal reviewer note or feedback attached to a finding.",
+      "type": "object",
+      "properties": {
+        "findingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["findingId", "authorId", "authorName", "content", "createdAt"]
+    },
+    "ReviewHistoryEntry": {
+      "title": "ReviewHistoryEntry",
+      "description": "Historical audit record of a completed AI pull request review.",
+      "type": "object",
+      "properties": {
+        "prId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "prNumber": { "type": "number" },
+        "prTitle": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "repoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "repoName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "qualityScore": { "type": "number" },
+        "outcome": { "type": "string", "enum": ["open", "approved", "changes_requested", "closed"] },
+        "reviewDurationSec": { "type": "number" },
+        "reviewerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "issuesFound": { "type": "number" },
+        "scoreAlgorithmVersion": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["prId", "prNumber", "prTitle", "repoId", "repoName", "qualityScore", "outcome", "reviewDurationSec", "reviewerName", "issuesFound", "scoreAlgorithmVersion", "ownerId", "createdAt"]
+    },
+    "IntegrationConfig": {
+      "title": "IntegrationConfig",
+      "description": "Non-secret integration connection metadata for GitHub and other VCS/CI providers.",
+      "type": "object",
+      "properties": {
+        "provider": { "type": "string", "enum": ["github", "gitlab", "bitbucket", "jenkins", "jira", "slack"] },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["connected", "not_configured", "available", "planned"] },
+        "installationId": { "type": "string", "maxLength": 120 },
+        "webhookConfigured": { "type": "boolean" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["provider", "displayName", "status", "webhookConfigured", "ownerId", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable organization security and governance audit trail.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "targetType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorName", "action", "targetType", "targetId", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user account profiles with PII isolated to owner and admin."
+    },
+    "/orgs/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Single organization configuration and AI review preferences."
+    },
+    "/orgs/{orgId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/OrgMember" },
+      "description": "Organization team directory and RBAC role assignments."
+    },
+    "/orgs/{orgId}/repositories/{repoId}": {
+      "schema": { "$ref": "#/entities/Repository" },
+      "description": "Connected code repositories and quality metrics."
+    },
+    "/orgs/{orgId}/pullRequests/{prId}": {
+      "schema": { "$ref": "#/entities/PullRequest" },
+      "description": "Pull requests tracked for deterministic and Gemini AI code review."
+    },
+    "/orgs/{orgId}/findings/{findingId}": {
+      "schema": { "$ref": "#/entities/ReviewFinding" },
+      "description": "Code review findings detected across pull requests."
+    },
+    "/orgs/{orgId}/findingNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/FindingNote" },
+      "description": "Reviewer internal notes on findings."
+    },
+    "/orgs/{orgId}/reviewHistory/{reviewId}": {
+      "schema": { "$ref": "#/entities/ReviewHistoryEntry" },
+      "description": "Immutable historical snapshots of AI pull request reviews."
+    },
+    "/orgs/{orgId}/integrations/{providerId}": {
+      "schema": { "$ref": "#/entities/IntegrationConfig" },
+      "description": "Integration status metadata for GitHub, GitLab, Bitbucket, Jenkins, Jira, and Slack."
+    },
+    "/orgs/{orgId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only governance audit logs readable only by admins."
+    }
+  }
+}
