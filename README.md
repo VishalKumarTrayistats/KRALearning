@@ -2,6 +2,8 @@
 
 Enterprise single-organization AI Code Review platform for **TechPlatform**, combining deterministic static code analysis, server-side Gemini structured code reviews, transparent 0–100 quality scoring, GitHub HMAC webhook verification, RBAC governance, and full review lifecycle analytics.
 
+![AI Code Reviewer — PR Review Workspace](public/assets/aistudio/AI_Code_Reviewer_Dashboard_4615da9c.png)
+
 ## Included Modules
 1. **Dashboard** — Executive quality KPIs, 30-day score trend, issue severity distribution, and recent PR reviews.
 2. **Pull Requests** — Searchable PR queue with status filters, score badges, and quick live review launcher.
@@ -13,6 +15,16 @@ Enterprise single-organization AI Code Review platform for **TechPlatform**, com
 8. **Team & Developers** — Role-based access control (`Admin`, `Lead Reviewer`, `Developer`, `Viewer`), member invitations, and audit trail.
 9. **Integrations** — GitHub App signed webhook testing & delivery log plus honest connection status for GitLab, Bitbucket, Jenkins, Jira, and Slack.
 10. **Settings** — General thresholds, review rules, AI model & live server health telemetry, notifications, and security/RBAC configuration.
+
+## UI Previews
+
+| Dashboard | Pull Requests | PR Review Details |
+| :---: | :---: | :---: |
+| ![Dashboard](public/assets/aistudio/01_dashboard_2d92cb4b.png) | ![Pull Requests](public/assets/aistudio/02_pull_requests_a1257e20.png) | ![PR Review Details](public/assets/aistudio/03_pr_review_details_19efda45.png) |
+
+| Issues & Findings | Repositories | Analytics & Reports |
+| :---: | :---: | :---: |
+| ![Issues & Findings](public/assets/aistudio/04_issues_findings_f2eae438.png) | ![Repositories](public/assets/aistudio/05_repositories_8cbe463b.png) | ![Analytics & Reports](public/assets/aistudio/07_analytics_reports_83f8ff5d.png) |
 
 ## Quick Start
 ```bash
