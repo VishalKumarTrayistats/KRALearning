@@ -1,5 +1,5 @@
 /**
- * Central frontend services barrel (API HTTP client & Firebase integration).
+ * Central frontend services barrel (API HTTP client & Supabase integration).
  */
 export * from './http.js';
-export * from './firebase.js';
+export * from './supabase.js';

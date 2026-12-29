@@ -82,27 +82,6 @@ const CORE_CAPABILITIES = [
   },
 ];
 
-const GoogleMark = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-    <path
-      fill="#4285F4"
-      d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64z"
-    />
-    <path
-      fill="#34A853"
-      d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.14-4.06 1.14-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24z"
-    />
-    <path
-      fill="#FBBC05"
-      d="M5.28 14.28A7.21 7.21 0 0 1 4.9 12c0-.79.14-1.56.38-2.28v-3.1H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.1z"
-    />
-    <path
-      fill="#EA4335"
-      d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.1c.95-2.84 3.6-4.95 6.72-4.95z"
-    />
-  </svg>
-);
-
 const GitHubMark = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
     <path
@@ -115,14 +94,12 @@ const GitHubMark = () => (
 
 export const LoginPage = ({ onReturnToWorkspace }) => {
   const {
-    signInWithGoogle,
     connectGitHubOAuth,
     githubStatus,
     settings,
     isAuthenticated,
   } = useApp();
 
-  const [googleLoading, setGoogleLoading] = useState(false);
   const [githubLoading, setGithubLoading] = useState(false);
   const [localError, setLocalError] = useState('');
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -167,19 +144,6 @@ export const LoginPage = ({ onReturnToWorkspace }) => {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [authModalOpen]);
-
-  const handleGoogle = async () => {
-    setLocalError('');
-    setGoogleLoading(true);
-    try {
-      const res = await signInWithGoogle({ suppressErrorToast: true });
-      if (!res.ok && res.error) setLocalError(res.error);
-    } catch (err) {
-      setLocalError(formatAuthError(err, 'google'));
-    } finally {
-      setGoogleLoading(false);
-    }
-  };
 
   const handleGitHub = async () => {
     setLocalError('');
@@ -336,27 +300,10 @@ export const LoginPage = ({ onReturnToWorkspace }) => {
                   <div className="flex flex-wrap items-center gap-3">
                     <button
                       type="button"
-                      data-testid="hero-google-signin-btn"
-                      disabled={googleLoading || githubLoading}
-                      onClick={() => void handleGoogle()}
-                      className="btn btn-primary gap-2.5 font-semibold whitespace-nowrap"
-                    >
-                      {googleLoading ? (
-                        <span className="loading loading-spinner loading-xs" aria-hidden="true" />
-                      ) : (
-                        <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center shrink-0">
-                          <GoogleMark />
-                        </span>
-                      )}
-                      <span>{googleLoading ? 'Signing in...' : 'Continue with Google'}</span>
-                    </button>
-
-                    <button
-                      type="button"
                       data-testid="hero-github-signin-btn"
-                      disabled={googleLoading || githubLoading}
+                      disabled={githubLoading}
                       onClick={() => void handleGitHub()}
-                      className="btn btn-neutral gap-2.5 font-semibold whitespace-nowrap"
+                      className="btn btn-primary gap-2.5 font-semibold whitespace-nowrap"
                     >
                       {githubLoading ? (
                         <span className="loading loading-spinner loading-xs" aria-hidden="true" />
@@ -653,7 +600,7 @@ export const LoginPage = ({ onReturnToWorkspace }) => {
                 Merge clean. <span className="text-primary">Zero write risk.</span>
               </h2>
               <p className="text-xs sm:text-sm text-base-content/70">
-                Sign in with Google or GitHub OAuth to audit branches and export signed-off
+                Sign in with GitHub OAuth to audit branches and export signed-off
                 engineering dossiers.
               </p>
             </div>
@@ -670,39 +617,20 @@ export const LoginPage = ({ onReturnToWorkspace }) => {
                   <ArrowRight className="w-4 h-4" />
                 </button>
               ) : (
-                <>
-                  <button
-                    type="button"
-                    data-testid="footer-cta-google-signin-btn"
-                    disabled={googleLoading || githubLoading}
-                    onClick={() => void handleGoogle()}
-                    className="btn btn-primary btn-sm h-10 px-4 gap-2 font-semibold whitespace-nowrap"
-                  >
-                    {googleLoading ? (
-                      <span className="loading loading-spinner loading-xs" aria-hidden="true" />
-                    ) : (
-                      <span className="w-4 h-4 rounded-full bg-white flex items-center justify-center shrink-0">
-                        <GoogleMark />
-                      </span>
-                    )}
-                    <span>{googleLoading ? 'Signing in...' : 'Continue with Google'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    data-testid="footer-cta-github-signin-btn"
-                    disabled={googleLoading || githubLoading}
-                    onClick={() => void handleGitHub()}
-                    className="btn btn-neutral btn-sm h-10 px-4 gap-2 font-semibold whitespace-nowrap"
-                  >
-                    {githubLoading ? (
-                      <span className="loading loading-spinner loading-xs" aria-hidden="true" />
-                    ) : (
-                      <GitHubMark />
-                    )}
-                    <span>{githubLoading ? 'Connecting...' : 'Continue with GitHub'}</span>
-                  </button>
-                </>
+                <button
+                  type="button"
+                  data-testid="footer-cta-github-signin-btn"
+                  disabled={githubLoading}
+                  onClick={() => void handleGitHub()}
+                  className="btn btn-primary btn-sm h-10 px-4 gap-2 font-semibold whitespace-nowrap"
+                >
+                  {githubLoading ? (
+                    <span className="loading loading-spinner loading-xs" aria-hidden="true" />
+                  ) : (
+                    <GitHubMark />
+                  )}
+                  <span>{githubLoading ? 'Connecting...' : 'Continue with GitHub'}</span>
+                </button>
               )}
             </div>
           </div>
@@ -787,25 +715,9 @@ export const LoginPage = ({ onReturnToWorkspace }) => {
               <div className="space-y-3">
                 <button
                   type="button"
-                  disabled={googleLoading || githubLoading}
-                  onClick={() => void handleGoogle()}
-                  className="btn btn-primary w-full gap-2.5 text-sm font-semibold"
-                >
-                  {googleLoading ? (
-                    <span className="loading loading-spinner loading-xs" aria-hidden="true" />
-                  ) : (
-                    <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center shrink-0">
-                      <GoogleMark />
-                    </span>
-                  )}
-                  <span>{googleLoading ? 'Signing in...' : 'Continue with Google'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={googleLoading || githubLoading}
+                  disabled={githubLoading}
                   onClick={() => void handleGitHub()}
-                  className="btn btn-neutral w-full gap-2.5 text-sm font-semibold"
+                  className="btn btn-primary w-full gap-2.5 text-sm font-semibold"
                 >
                   {githubLoading ? (
                     <span className="loading loading-spinner loading-xs" aria-hidden="true" />

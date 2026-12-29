@@ -573,6 +573,11 @@ export class GeminiQuotaGovernor {
     }
   }
 
+  /**
+   * TECHNOLOGY: Deterministic SHA-256 Canonical Cache Keying (`crypto.createHash`)
+   * USE: Sorts object keys before hashing so identical review inputs always hit the
+   *      exact same cache entry regardless of JSON property order, cutting LLM cost.
+   */
   computeReviewCacheKey(parts) {
     const stable = canonicalStringify(parts);
     return crypto.createHash('sha256').update(stable).digest('hex');
@@ -621,9 +626,11 @@ export class GeminiQuotaGovernor {
   }
 
   /**
-   * Single-flight wrapper for full review execution:
+   * TECHNOLOGY: Bounded LRU Caching + Single-Flight Request Coalescing
+   * USE:
    * - Returns cached result immediately on SHA hit (0 GitHub + 0 Gemini calls).
-   * - Shares one in-flight execution if duplicate requests arrive simultaneously.
+   * - Shares one in-flight promise if duplicate requests arrive simultaneously,
+   *   preventing thundering-herd token spikes and cutting p95 latency.
    */
   async runWithCache(
     key,

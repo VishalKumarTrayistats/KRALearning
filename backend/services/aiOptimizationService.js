@@ -111,9 +111,10 @@ export function splitDiffIntoFileSections(rawDiff) {
 }
 
 /**
- * Drops non-reviewable lockfiles/generated/minified noise files and orders remaining files
- * by risk priority (Security/DB/Queue/API first) before applying the character budget.
- * Ensures critical code is never silently truncated behind alphabetical fixtures.
+ * TECHNOLOGY: Token Context Budgeting & Noise Filtering (LLM Cost Optimization)
+ * USE: Drops non-reviewable lockfiles/generated/minified files and ranks remaining files
+ *      by risk priority (Security/DB/Queue/API first) before applying the char/token cap,
+ *      keeping prompt costs low and ensuring critical code is never truncated.
  */
 export function budgetDiffByRiskPriority(
   rawDiff,
@@ -197,10 +198,11 @@ export function budgetDiffByRiskPriority(
 }
 
 /**
- * Complexity-based 3-tier AI model router:
+ * TECHNOLOGY: Complexity-Based Tiered Model Routing (Latency & Cost Control)
+ * USE:
  * - Tier 0 (`skip_llm`): Docs/lockfile/style-only diffs in smart_delta mode -> 0 LLM tokens.
- * - Tier 1 (`lite`): Small, low-risk diffs (<=80 changed lines, <=2 files, no high-risk paths) -> fast lite model.
- * - Tier 2 (`principal`): High-risk paths, large/multi-file PRs, or Hard Analyze -> primary principal model.
+ * - Tier 1 (`lite`): Small, low-risk diffs (<=80 lines, <=2 files) -> fast, cheap lite model.
+ * - Tier 2 (`principal`): High-risk paths, large PRs, or Hard Analyze -> primary flagship model.
  */
 export function selectAiReviewTier(params) {
   const sections = splitDiffIntoFileSections(params.codeOrDiff);
@@ -387,10 +389,11 @@ function tokenizeCodeForGrounding(text) {
 }
 
 /**
- * Deterministic 0-token post-parse grounding validator for AI findings:
+ * TECHNOLOGY: Deterministic AI Output Grounding & Hallucination Filtering (Online Eval)
+ * USE: Verifies AI claims against real PR files at 0 token cost:
  * - Preserves deterministic `static_analysis` and `repo_architecture` findings untouched.
  * - Snaps AI finding file paths to real PR files when basename matches.
- * - Penalizes or drops AI findings whose `suggestedFixBefore` code does not exist in the scanned diff/context.
+ * - Penalizes or drops hallucinated findings whose `suggestedFixBefore` code does not exist.
  */
 export function validateAndGroundAiFindings(params) {
   const corpus = `${params.scannedCodeOrDiff}\n${params.surroundingContext || ''}`;

@@ -6,6 +6,8 @@ import {
   formatRagContextForPrompt,
   generateLocalEmbedding,
   InMemoryVectorRagStore,
+  PGVECTOR_HYBRID_SEARCH_SQL,
+  PgVectorRagStore,
 } from '../services/vectorRagService.js';
 
 describe('Free Hybrid Vector RAG Service (Embeddings, Cosine, BM25 RRF, RBAC & Redaction)', () => {
@@ -105,5 +107,29 @@ describe('Free Hybrid Vector RAG Service (Embeddings, Cosine, BM25 RRF, RBAC & R
     ]);
     assert.ok(formatted.includes('<retrieved_context>'));
     assert.ok(formatted.includes('[chunk:abc123 file="src/service.ts" lines=1-30 score=0.032]'));
+  });
+
+  it('PgVectorRagStore exposes valid pgvector RRF SQL and falls back cleanly when unconfigured', async () => {
+    assert.ok(PGVECTOR_HYBRID_SEARCH_SQL.includes('<=> $4::vector'));
+    assert.ok(PGVECTOR_HYBRID_SEARCH_SQL.includes("plainto_tsquery('english', $5)"));
+    assert.ok(PGVECTOR_HYBRID_SEARCH_SQL.includes('ANY(allowed_roles)'));
+
+    const pgStore = new PgVectorRagStore('');
+    const upsertRes = await pgStore.upsertDocument({
+      repoId: 'org/pg-test',
+      filePath: 'src/db.ts',
+      content: 'export async function queryUsers(pool) { return pool.query("SELECT 1"); }',
+    });
+    assert.equal(upsertRes.backend, 'in_memory_vector_store');
+    assert.equal(upsertRes.indexedCount, 1);
+
+    const hits = await pgStore.hybridSearch({
+      query: 'queryUsers pool',
+      repoId: 'org/pg-test',
+      topK: 2,
+    });
+    assert.equal(hits.length, 1);
+    const stats = await pgStore.getStats();
+    assert.equal(stats.embeddingDims, 128);
   });
 });

@@ -65,7 +65,7 @@ export const AppHeader = ({ onOpenMobileNav, onOpenNewReview }) => {
     notifications,
     markNotificationRead,
     markAllNotificationsRead,
-    firebaseUser,
+    supabaseUser,
     isAuthenticated,
     githubStatus,
     aiHealth,
@@ -613,7 +613,7 @@ export const AppHeader = ({ onOpenMobileNav, onOpenNewReview }) => {
                   {cloudSynced && (
                     <p className="text-xs text-success mt-1.5 flex items-center gap-1">
                       <Cloud className="w-3.5 h-3.5 shrink-0" />
-                      Synced with Firebase Firestore
+                      Synced with Supabase PostgreSQL
                     </p>
                   )}
                   {githubStatus.connected && githubStatus.user && (
@@ -623,7 +623,7 @@ export const AppHeader = ({ onOpenMobileNav, onOpenNewReview }) => {
                   )}
                 </div>
 
-                {!firebaseUser && (
+                {!supabaseUser && (
                   <div className="py-3 border-b border-base-300">
                     <p className="text-xs font-semibold text-base-content/80 mb-2 flex items-center gap-1.5">
                       <Shield className="w-3.5 h-3.5 text-base-content/50" />
@@ -650,7 +650,7 @@ export const AppHeader = ({ onOpenMobileNav, onOpenNewReview }) => {
                 )}
 
                 <div className="pt-3 space-y-2">
-                  {!firebaseUser && (
+                  {!supabaseUser && (
                     <button
                       type="button"
                       onClick={() => {

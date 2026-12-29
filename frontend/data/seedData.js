@@ -304,23 +304,7 @@ export const INITIAL_REVIEW_HISTORY = [];
 export const INITIAL_AUDIT_LOGS = [];
 export const INITIAL_NOTIFICATIONS = [];
 
-export const INITIAL_TEAM_MEMBERS = [
-  {
-    id: 'tm-owner',
-    uid: 'u-vk',
-    name: 'Vishal Kumar',
-    initials: 'VK',
-    handle: '@vkumar',
-    email: 'iamvishalumar30@gmail.com',
-    role: 'Admin',
-    status: 'active',
-    prsReviewed: 0,
-    avgScore: 0,
-    findingsRaised: 0,
-    lastActivity: new Date().toISOString(),
-    avatarTone: 'slate',
-  },
-];
+export const INITIAL_TEAM_MEMBERS = [];
 
 export const INITIAL_INTEGRATIONS = [
   {

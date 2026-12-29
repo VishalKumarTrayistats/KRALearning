@@ -18,9 +18,11 @@ import {
   syncGitHubRateLimit,
 } from './integrations/github/githubOAuthService.js';
 import { reviewQueue } from './jobs/reviewQueue.js';
+import { durableMemoryStore } from './services/durableMemoryStore.js';
 import { geminiQuotaGovernor, githubQuotaGovernor } from './services/quotaGovernor.js';
 
 async function startServer() {
+  await durableMemoryStore.hydrate();
   const app = express();
   const PORT = Number(process.env.PORT || 3000);
   const isProd = process.env.NODE_ENV === 'production';

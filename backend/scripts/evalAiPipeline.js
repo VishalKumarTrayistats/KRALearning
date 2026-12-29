@@ -12,6 +12,7 @@ import {
   filterContradictoryFindings,
   formatRecommendationLedgerForPrompt,
 } from '../shared/reviewMemory.js';
+import { formatRagContextForPrompt, InMemoryVectorRagStore } from '../services/vectorRagService.js';
 
 /**
  * ============================================================================
@@ -298,6 +299,48 @@ function runAiEngineeringEvalSuite() {
       falseNegatives: passed ? 0 : 1,
       latencyMs: Math.max(1, Date.now() - t0),
       detail: `retrievedTarget=${ledgerPrompt.includes('channel.prefetch(10)')}, blockedContradictions=${contradictionCheck.blocked.length}`,
+    });
+  }
+
+  // 7. Hybrid Vector RAG Recall@K & RBAC Pre-Filter Check
+  {
+    const t0 = Date.now();
+    const rag = new InMemoryVectorRagStore();
+    rag.upsertDocument({
+      orgId: 'eval-org',
+      repoId: 'eval/repo',
+      filePath: 'docs/sql-policy.md',
+      content: 'Always use parameterized SQL queries to prevent SQL injection.',
+      allowedRoles: ['Admin', 'Developer'],
+    });
+    rag.upsertDocument({
+      orgId: 'eval-org',
+      repoId: 'eval/repo',
+      filePath: 'docs/admin-secrets.md',
+      content: 'Admin-only SQL root key rotation procedure.',
+      allowedRoles: ['Admin'],
+    });
+    const hits = rag.hybridSearch({
+      query: 'SQL injection parameterized query',
+      orgId: 'eval-org',
+      repoId: 'eval/repo',
+      userRole: 'Developer',
+      topK: 2,
+    });
+    const promptBlock = formatRagContextForPrompt(hits);
+    const passed =
+      hits.length === 1 &&
+      hits[0].filePath === 'docs/sql-policy.md' &&
+      promptBlock.includes('<retrieved_context>');
+    results.push({
+      id: 'opt-hybrid-vector-rag',
+      label: 'RAG: Hybrid Vector + BM25 RRF Recall@K & RBAC Pre-Filter',
+      passed,
+      truePositives: passed ? 1 : 0,
+      falsePositives: hits.some((h) => h.filePath === 'docs/admin-secrets.md') ? 1 : 0,
+      falseNegatives: passed ? 0 : 1,
+      latencyMs: Math.max(1, Date.now() - t0),
+      detail: `hits=${hits.length}, topFile=${hits[0]?.filePath || 'none'}`,
     });
   }
 

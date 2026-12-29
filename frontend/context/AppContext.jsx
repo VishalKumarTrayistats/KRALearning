@@ -1,17 +1,4 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut } from 'firebase/auth';
-import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocs,
-  limit,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-} from 'firebase/firestore';
 import {
   DEFAULT_BRAIN_RULES,
   DEFAULT_BRAIN_TECHNOLOGIES,
@@ -47,7 +34,7 @@ import {
   INITIAL_TEAM_MEMBERS,
   LEGACY_DEMO_REPO_IDS,
 } from '../data/seedData.js';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../services/firebase.js';
+import { isSupabaseConfigured, mapSupabaseUser, supabase } from '../services/supabase.js';
 import { formatAuthError, resolveAuthIdentity } from '../utils/authHelpers.js';
 import { apiEventSource, apiFetch, apiOrigin, apiUrl, safeReadJson } from '../services/http.js';
 import { encodeRouteHash, parseRouteHash } from '../utils/uxHelpers.js';
@@ -69,14 +56,6 @@ import {
   saveLocalPrefs,
 } from './workspaceStorage.js';
 
-function timestampToIso(val) {
-  if (val && typeof val === 'object' && 'toDate' in val && typeof (val).toDate === 'function') {
-    return (val).toDate().toISOString();
-  }
-  if (typeof val === 'string' && val.length > 0) return val;
-  return new Date().toISOString();
-}
-
 const ORG_ID = 'techplatform';
 const AppContext = createContext(null);
 
@@ -96,7 +75,7 @@ export const AppProvider = ({ children }) => {
   const [globalSearch, setGlobalSearch] = useState('');
   const applyingHashChangeRef = useRef(false);
 
-  const [firebaseUser, setFirebaseUser] = useState(null);
+  const [supabaseUser, setSupabaseUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [cloudSynced, setCloudSynced] = useState(false);
   const [previewRole, setPreviewRole] = useState('Admin');
@@ -386,40 +365,12 @@ export const AppProvider = ({ children }) => {
         }
         if (freshTips.length === 0) return prev;
 
-        if (firebaseUser && cloudSynced) {
-          for (const tip of freshTips) {
-            const safeTipId = sanitizeFirestoreId(tip.id);
-            void setDoc(doc(db, `orgs/${ORG_ID}/brainTips`, safeTipId), {
-              technologyId: sanitizeFirestoreId(tip.technologyId),
-              technologyName: tip.technologyName.slice(0, 80) || 'JavaScript',
-              title: tip.title.slice(0, 160) || 'Brain Tip',
-              rationale: tip.rationale.slice(0, 1200) || 'Detected during repository scan.',
-              suggestedInstruction: tip.suggestedInstruction.slice(0, 2000) || tip.title.slice(0, 160),
-              priority: tip.priority,
-              targetLayers: tip.targetLayers.slice(0, 15).map((s) => s.slice(0, 40)),
-              filePattern: (tip.filePattern || '').slice(0, 240),
-              badExample: (tip.badExample || '').slice(0, 2000),
-              goodExample: (tip.goodExample || '').slice(0, 2000),
-              sourceScanLabel: tip.sourceScanLabel.slice(0, 200) || 'Repository Scan',
-              evidenceFiles: tip.sourceRepo ? [tip.sourceRepo.slice(0, 240)] : [],
-              status: 'pending',
-              ownerId: firebaseUser.uid,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            }).catch((err) => {
-              try {
-                handleFirestoreError(err, OperationType.WRITE, `orgs/${ORG_ID}/brainTips/${safeTipId}`);
-              } catch {
-                // Local state still keeps the tip
-              }
-            });
-          }
-        }
+        
 
         return [...freshTips, ...prev].slice(0, 100);
       });
     },
-    [firebaseUser, cloudSynced],
+    [supabaseUser, cloudSynced],
   );
 
   const getApplicableDecisionsPayload = useCallback(
@@ -556,19 +507,19 @@ export const AppProvider = ({ children }) => {
   }, []);
 
   const currentRole = useMemo(() => {
-    if (firebaseUser) {
-      if (firebaseUser.email === 'iamvishalumar30@gmail.com') return 'Admin';
-      const found = teamMembers.find((m) => m.email === firebaseUser.email);
+    if (supabaseUser) {
+      if (supabaseUser.email === 'iamvishalumar30@gmail.com') return 'Admin';
+      const found = teamMembers.find((m) => m.email === supabaseUser.email);
       return found?.role ?? 'Developer';
     }
     return previewRole;
-  }, [firebaseUser, teamMembers, previewRole]);
+  }, [supabaseUser, teamMembers, previewRole]);
 
   const currentUserName = useMemo(() => {
-    if (firebaseUser?.displayName) return firebaseUser.displayName;
-    if (firebaseUser?.email) return firebaseUser.email.split('@')[0];
+    if (supabaseUser?.displayName) return supabaseUser.displayName;
+    if (supabaseUser?.email) return supabaseUser.email.split('@')[0];
     return 'Vishal Kumar';
-  }, [firebaseUser]);
+  }, [supabaseUser]);
 
   const currentUserInitials = useMemo(() => {
     const parts = currentUserName.trim().split(/\s+/);
@@ -592,22 +543,9 @@ export const AppProvider = ({ children }) => {
       };
       setAuditLogs((prev) => [entry, ...prev]);
 
-      if (firebaseUser && cloudSynced) {
-        const logPath = `orgs/${ORG_ID}/auditLogs`;
-        setDoc(doc(db, logPath, entry.id), {
-          actorUid: firebaseUser.uid,
-          actorName: currentUserName.slice(0, 120),
-          action: action.slice(0, 120),
-          targetType: targetType.slice(0, 60),
-          targetId: targetId.slice(0, 128),
-          details: details.slice(0, 1000),
-          createdAt: serverTimestamp(),
-        }).catch((err) => {
-          console.error('Audit log Firestore write skipped:', err);
-        });
-      }
+      
     },
-    [currentUserName, currentRole, firebaseUser, cloudSynced],
+    [currentUserName, currentRole, supabaseUser, cloudSynced],
   );
 
   const [githubSessionToken, setGithubSessionToken] = useState(null);
@@ -636,10 +574,10 @@ export const AppProvider = ({ children }) => {
   const authIdentity = useMemo(
     () =>
       resolveAuthIdentity({
-        firebaseUser,
+        supabaseUser,
         githubUser: githubStatus.connected ? githubStatus.user : null,
       }),
-    [firebaseUser, githubStatus.connected, githubStatus.user],
+    [supabaseUser, githubStatus.connected, githubStatus.user],
   );
 
   // Keep URL hash synchronized with active view/PR/developer once authenticated
@@ -1071,408 +1009,126 @@ export const AppProvider = ({ children }) => {
     };
   }, [applyGitHubOAuthError, applyGitHubOAuthSuccess, clearActiveOAuthFlow]);
 
-  // Synchronize authenticated Firebase user with Firestore org workspace
-  const syncWorkspaceWithFirestore = useCallback(
-    async (user) => {
-      setWorkspaceHydrating(true);
-      try {
-        const userRef = doc(db, 'users', user.uid);
-        const userSnap = await getDoc(userRef);
-        const isBootAdmin = user.email === 'iamvishalumar30@gmail.com';
-        if (!userSnap.exists()) {
-          await setDoc(userRef, {
-            uid: user.uid,
-            displayName: (user.displayName || user.email?.split('@')[0] || 'Engineer').slice(0, 120),
-            email: (user.email || 'user@techplatform.io').slice(0, 200),
-            role: isBootAdmin ? 'Admin' : 'Developer',
-            status: 'active',
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+  // Synchronize workspace state with Supabase PostgreSQL (/api/v1/workspace/state)
+  const syncWorkspaceWithSupabase = useCallback(async () => {
+    setWorkspaceHydrating(true);
+    try {
+      const res = await apiFetch('/api/v1/workspace/state');
+      const json = await safeReadJson(res);
+      const remote = json?.data?.state;
+      if (remote && typeof remote === 'object') {
+        if (Array.isArray(remote.repositories)) setRepositories(remote.repositories);
+        if (Array.isArray(remote.pullRequests)) setPullRequests(remote.pullRequests);
+        if (Array.isArray(remote.findings)) setFindings(remote.findings);
+        if (Array.isArray(remote.reviewHistory)) setReviewHistory(remote.reviewHistory);
+        if (remote.settings && typeof remote.settings === 'object') {
+          setSettings((prev) => ({ ...prev, ...remote.settings }));
         }
-
-        const orgRef = doc(db, 'orgs', ORG_ID);
-        const orgSnap = await getDoc(orgRef);
-        if (!orgSnap.exists() && isBootAdmin) {
-          await setDoc(orgRef, {
-            name: INITIAL_SETTINGS.organizationName,
-            plan: INITIAL_SETTINGS.plan,
-            defaultLanguage: INITIAL_SETTINGS.defaultLanguage,
-            qualityScoreThreshold: INITIAL_SETTINGS.qualityScoreThreshold,
-            autoReview: INITIAL_SETTINGS.autoReview,
-            inlineComments: INITIAL_SETTINGS.inlineComments,
-            includeSuggestions: INITIAL_SETTINGS.includeSuggestions,
-            failOnHighSeverity: INITIAL_SETTINGS.failOnHighSeverity,
-            defaultModel: INITIAL_SETTINGS.defaultModel,
-            thinkingLevel: INITIAL_SETTINGS.thinkingLevel,
-            timeoutMs: INITIAL_SETTINGS.timeoutMs,
-            maxRetries: INITIAL_SETTINGS.maxRetries,
-            ownerId: user.uid,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        } else if (orgSnap.exists()) {
-          const data = orgSnap.data();
-          setSettings((prev) => ({
-            ...prev,
-            organizationName: String(data.name || prev.organizationName),
-            defaultLanguage: String(data.defaultLanguage || prev.defaultLanguage),
-            qualityScoreThreshold: Number(data.qualityScoreThreshold ?? prev.qualityScoreThreshold),
-            autoReview: Boolean(data.autoReview ?? prev.autoReview),
-            inlineComments: Boolean(data.inlineComments ?? prev.inlineComments),
-            includeSuggestions: Boolean(data.includeSuggestions ?? prev.includeSuggestions),
-            failOnHighSeverity: Boolean(data.failOnHighSeverity ?? prev.failOnHighSeverity),
-            defaultModel: String(data.defaultModel || prev.defaultModel),
-            thinkingLevel: (data.thinkingLevel) || prev.thinkingLevel,
-            timeoutMs: Number(data.timeoutMs ?? prev.timeoutMs),
-            maxRetries: Number(data.maxRetries ?? prev.maxRetries),
-          }));
-        }
-
-        // Load persisted real user repositories, pull requests, findings, and review history
-        const reposQ = query(collection(db, `orgs/${ORG_ID}/repositories`), limit(50));
-        const reposSnap = await getDocs(reposQ);
-        const repoMap = new Map();
-        if (!reposSnap.empty) {
-          const loadedRepos = reposSnap.docs
-            .filter((d) => !LEGACY_DEMO_REPO_IDS.has(d.id))
-            .map((d) => {
-              const v = d.data();
-              const repo = {
-                id: d.id,
-                name: String(v.name),
-                fullName: String(v.fullName),
-                defaultBranch: String(v.defaultBranch),
-                language: String(v.language),
-                prCount: Number(v.prCount ?? 0),
-                findingCount: Number(v.findingCount ?? 0),
-                qualityScore: Number(v.qualityScore ?? 100),
-                autoReview: Boolean(v.autoReview),
-                status: (v.status) || 'connected',
-                lastReviewAt: timestampToIso(v.updatedAt),
-                rulesProfile: 'strict',
-              };
-              repoMap.set(repo.id, repo);
-              return repo;
-            });
-          if (loadedRepos.length > 0) {
-            setRepositories((prev) => {
-              const byKey = new Map(prev.map((r) => [r.fullName.toLowerCase(), r]));
-              for (const r of loadedRepos) {
-                if (!byKey.has(r.fullName.toLowerCase())) {
-                  byKey.set(r.fullName.toLowerCase(), r);
-                }
-              }
-              return Array.from(byKey.values());
-            });
-          }
-        }
-
-        const prsQ = query(collection(db, `orgs/${ORG_ID}/pullRequests`), limit(40));
-        const prsSnap = await getDocs(prsQ);
-        if (!prsSnap.empty) {
-          const loadedPrs = prsSnap.docs
-            .filter((d) => !LEGACY_DEMO_REPO_IDS.has(String(d.data().repoId || '')))
-            .map((d) => {
-              const v = d.data();
-              const repoId = String(v.repoId);
-              const matchedRepo = repoMap.get(repoId);
-              const repoFullName = matchedRepo?.fullName || String(v.repoName);
-              const authorName = String(v.authorName || 'Engineer');
-              return {
-                id: d.id,
-                prNumber: Number(v.prNumber || 1),
-                title: String(v.title || 'Pull Request'),
-                repoId,
-                repoName: String(v.repoName || 'repo'),
-                repoFullName,
-                authorName,
-                authorInitials: authorName.slice(0, 2).toUpperCase(),
-                sourceBranch: String(v.sourceBranch || 'main'),
-                targetBranch: String(v.targetBranch || 'main'),
-                filesChanged: Number(v.filesChanged ?? 0),
-                additions: Number(v.additions ?? 0),
-                deletions: Number(v.deletions ?? 0),
-                commitsCount: Number(v.commitsCount ?? 1),
-                qualityScore: Number(v.qualityScore ?? 0),
-                reviewStatus: (v.reviewStatus) || 'ai_reviewed',
-                outcome: (v.outcome) || 'open',
-                reviewDurationSec: Number(v.reviewDurationSec ?? 1),
-                summary: String(v.summary || ''),
-                createdAt: timestampToIso(v.createdAt),
-                updatedAt: timestampToIso(v.updatedAt),
-                githubUrl: repoFullName.includes('/')
-                  ? `https://github.com/${repoFullName}/pull/${Number(v.prNumber || 1)}`
-                  : '',
-                files: [],
-                commits: [],
-                checks: [],
-              };
-            })
-            .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-
-          if (loadedPrs.length > 0) {
-            setPullRequests((prev) => {
-              const byId = new Map(prev.map((p) => [p.id, p]));
-              for (const pr of loadedPrs) {
-                if (!byId.has(pr.id)) byId.set(pr.id, pr);
-              }
-              return Array.from(byId.values()).sort(
-                (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
-              );
-            });
-          }
-        }
-
-        const findingsQ = query(collection(db, `orgs/${ORG_ID}/findings`), limit(120));
-        const findingsSnap = await getDocs(findingsQ);
-        if (!findingsSnap.empty) {
-          const loadedFindings = findingsSnap.docs
-            .filter((d) => !LEGACY_DEMO_REPO_IDS.has(String(d.data().repoId || '')))
-            .map((d) => {
-              const v = d.data();
-              return {
-                id: d.id,
-                prId: String(v.prId),
-                prNumber: Number(v.prNumber || 1),
-                repoId: String(v.repoId),
-                repoName: String(v.repoName),
-                severity: (v.severity) || 'medium',
-                category: (v.category) || 'maintainability',
-                title: String(v.title),
-                description: String(v.description),
-                whyItMatters: String(v.whyItMatters || ''),
-                filePath: String(v.filePath),
-                lineNumber: Number(v.lineNumber || 1),
-                source: (v.source) || 'static_analysis',
-                confidence: Number(v.confidence ?? 0.8),
-                status: (v.status) || 'open',
-                suggestedFixBefore: typeof v.suggestedFixBefore === 'string' ? v.suggestedFixBefore : undefined,
-                suggestedFixAfter: typeof v.suggestedFixAfter === 'string' ? v.suggestedFixAfter : undefined,
-                codeComparison:
-                  v.codeComparison && typeof v.codeComparison === 'object'
-                    ? {
-                        oldCodeBenefits: Array.isArray((v.codeComparison).oldCodeBenefits)
-                          ? ((v.codeComparison).oldCodeBenefits).map(String)
-                          : [],
-                        oldCodeDemerits: Array.isArray((v.codeComparison).oldCodeDemerits)
-                          ? ((v.codeComparison).oldCodeDemerits).map(String)
-                          : [],
-                        newCodeBenefits: Array.isArray((v.codeComparison).newCodeBenefits)
-                          ? ((v.codeComparison).newCodeBenefits).map(String)
-                          : [],
-                        newCodeDemerits: Array.isArray((v.codeComparison).newCodeDemerits)
-                          ? ((v.codeComparison).newCodeDemerits).map(String)
-                          : [],
-                        oldCodeScenario:
-                          typeof (v.codeComparison).oldCodeScenario === 'string'
-                            ? String((v.codeComparison).oldCodeScenario)
-                            : undefined,
-                        newCodeScenario:
-                          typeof (v.codeComparison).newCodeScenario === 'string'
-                            ? String((v.codeComparison).newCodeScenario)
-                            : undefined,
-                      }
-                    : undefined,
-                isActionable: true,
-                detectedAt: timestampToIso(v.createdAt),
-              };
-            });
-
-          if (loadedFindings.length > 0) {
-            setFindings((prev) => {
-              const byId = new Map(prev.map((f) => [f.id, f]));
-              for (const f of loadedFindings) {
-                if (!byId.has(f.id)) byId.set(f.id, f);
-              }
-              return Array.from(byId.values());
-            });
-          }
-        }
-
-        const historyQ = query(collection(db, `orgs/${ORG_ID}/reviewHistory`), limit(60));
-        const historySnap = await getDocs(historyQ);
-        if (!historySnap.empty) {
-          const loadedHistory = historySnap.docs
-            .filter((d) => !LEGACY_DEMO_REPO_IDS.has(String(d.data().repoId || '')))
-            .map((d) => {
-              const v = d.data();
-              const score = Number(v.qualityScore ?? 0);
-              return {
-                id: d.id,
-                prId: String(v.prId),
-                prNumber: Number(v.prNumber || 1),
-                prTitle: String(v.prTitle),
-                repoId: String(v.repoId),
-                repoName: String(v.repoName),
-                qualityScore: score,
-                outcome: (v.outcome) || 'open',
-                reviewDurationSec: Number(v.reviewDurationSec ?? 1),
-                reviewerName: String(v.reviewerName || 'Gemini'),
-                issuesFound: Number(v.issuesFound ?? 0),
-                improved: score >= 80,
-                scoreAlgorithmVersion: String(v.scoreAlgorithmVersion || SCORE_ALGORITHM_VERSION),
-                reviewedAt: timestampToIso(v.createdAt),
-              };
-            })
-            .sort((a, b) => new Date(b.reviewedAt).getTime() - new Date(a.reviewedAt).getTime());
-
-          if (loadedHistory.length > 0) {
-            setReviewHistory((prev) => {
-              const byId = new Map(prev.map((h) => [h.id, h]));
-              for (const h of loadedHistory) {
-                if (!byId.has(h.id)) byId.set(h.id, h);
-              }
-              return Array.from(byId.values()).sort(
-                (a, b) => new Date(b.reviewedAt).getTime() - new Date(a.reviewedAt).getTime(),
-              );
-            });
-          }
-        }
-
-        const [brainTechSnap, brainRuleSnap, brainTipSnap] = await Promise.all([
-          getDocs(query(collection(db, `orgs/${ORG_ID}/brainTechnologies`), limit(50))),
-          getDocs(query(collection(db, `orgs/${ORG_ID}/brainRules`), limit(150))),
-          getDocs(query(collection(db, `orgs/${ORG_ID}/brainTips`), limit(100))),
-        ]);
-
-        if (!brainTechSnap.empty) {
-          const loadedTechs = brainTechSnap.docs.map((d) => {
-            const v = d.data();
-            return {
-              id: d.id,
-              slug: String(v.slug || d.id),
-              name: String(v.name || 'Custom Stack'),
-              description: String(v.description || ''),
-              isBuiltIn: Boolean(v.isCore ?? v.isBuiltIn),
-              filePatterns: Array.isArray(v.filePatterns) ? v.filePatterns.map(String) : [],
-              detectionKeywords: Array.isArray(v.detectionKeywords) ? v.detectionKeywords.map(String) : [],
-              enabled: v.enabled !== false,
-              createdAt: timestampToIso(v.createdAt),
-              updatedAt: timestampToIso(v.updatedAt),
-            };
-          });
-          setBrainTechnologies((prev) => {
-            const byId = new Map(prev.map((t) => [t.id, t]));
-            for (const t of loadedTechs) byId.set(t.id, t);
-            return Array.from(byId.values());
-          });
-        }
-
-        if (!brainRuleSnap.empty) {
-          const loadedRules = brainRuleSnap.docs.map((d) => {
-            const v = d.data();
-            return {
-              id: d.id,
-              technologyId: String(v.technologyId || 'tech-javascript'),
-              title: String(v.title || 'Rule'),
-              instruction: String(v.instruction || ''),
-              priority: (v.priority) || 'high',
-              targetLayers: Array.isArray(v.targetLayers) ? v.targetLayers.map(String) : [],
-              filePattern: String(v.filePattern || ''),
-              badExample: String(v.badExample || ''),
-              goodExample: String(v.goodExample || ''),
-              enabled: v.enabled !== false,
-              source: (v.source) || 'manual',
-              timesApplied: Number(v.timesApplied ?? 0),
-              createdAt: timestampToIso(v.createdAt),
-              updatedAt: timestampToIso(v.updatedAt),
-            };
-          });
-          setBrainRules((prev) => {
-            const byId = new Map(prev.map((r) => [r.id, r]));
-            for (const r of loadedRules) byId.set(r.id, r);
-            return Array.from(byId.values());
-          });
-        }
-
-        if (!brainTipSnap.empty) {
-          const loadedTips = brainTipSnap.docs.map((d) => {
-            const v = d.data();
-            const evidenceArr = Array.isArray(v.evidenceFiles) ? v.evidenceFiles.map(String) : [];
-            return {
-              id: d.id,
-              technologyId: String(v.technologyId || 'tech-javascript'),
-              technologyName: String(v.technologyName || 'JavaScript'),
-              title: String(v.title || 'Enhancement Tip'),
-              rationale: String(v.rationale || ''),
-              suggestedInstruction: String(v.suggestedInstruction || ''),
-              priority: (v.priority) || 'high',
-              targetLayers: Array.isArray(v.targetLayers) ? v.targetLayers.map(String) : [],
-              filePattern: String(v.filePattern || ''),
-              badExample: String(v.badExample || ''),
-              goodExample: String(v.goodExample || ''),
-              sourceRepo: String(v.sourceRepo || evidenceArr[0] || 'Repository'),
-              sourceScanLabel: String(v.sourceScanLabel || 'Repository Scan'),
-              status: (v.status) || 'pending',
-              createdAt: timestampToIso(v.createdAt),
-            };
-          });
-          setBrainTips((prev) => {
-            const byId = new Map(prev.map((t) => [t.id, t]));
-            for (const t of loadedTips) byId.set(t.id, t);
-            return Array.from(byId.values()).sort(
-              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-            );
-          });
-        }
-
-        setCloudSynced(true);
-      } catch (err) {
-        try {
-          handleFirestoreError(err, OperationType.GET, `orgs/${ORG_ID}`);
-        } catch {
-          setCloudSynced(false);
-        }
-      } finally {
-        setWorkspaceHydrating(false);
+        if (Array.isArray(remote.brainTechnologies)) setBrainTechnologies(remote.brainTechnologies);
+        if (Array.isArray(remote.brainRules)) setBrainRules(remote.brainRules);
+        if (Array.isArray(remote.brainTips)) setBrainTips(remote.brainTips);
+        if (Array.isArray(remote.learnedRules)) setLearnedRules(remote.learnedRules);
+        if (Array.isArray(remote.recommendationDecisions)) setRecommendationDecisions(remote.recommendationDecisions);
+        if (remote.branchHealthMap && typeof remote.branchHealthMap === 'object') setBranchHealthMap(remote.branchHealthMap);
+        if (remote.repoAudits && typeof remote.repoAudits === 'object') setRepoAudits(remote.repoAudits);
+        if (remote.prChats && typeof remote.prChats === 'object') setPrChats(remote.prChats);
+        if (Array.isArray(remote.auditLogs)) setAuditLogs(remote.auditLogs);
+        if (Array.isArray(remote.notifications)) setNotifications(remote.notifications);
+        if (Array.isArray(remote.scheduledScans)) setScheduledScans(remote.scheduledScans);
       }
-    },
-    [],
-  );
+      setCloudSynced(true);
+    } catch {
+      setCloudSynced(false);
+    } finally {
+      setWorkspaceHydrating(false);
+    }
+  }, []);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (user) => {
-      setFirebaseUser(user);
+    let mounted = true;
+    if (!isSupabaseConfigured || !supabase) {
       setAuthReady(true);
-      if (user) {
-        void syncWorkspaceWithFirestore(user);
-      } else {
-        setCloudSynced(false);
-      }
-    });
-    return unsub;
-  }, [syncWorkspaceWithFirestore]);
+      void syncWorkspaceWithSupabase();
+      return () => {
+        mounted = false;
+      };
+    }
 
-  const signInWithGoogle = useCallback(
-    async (options) => {
-      try {
-        await signInWithPopup(auth, googleProvider);
-        pushToast({
-          type: 'success',
-          title: 'Signed in with Google',
-          description: 'Cloud persistence and role-based access control are now active.',
-        });
-        return { ok: true };
-      } catch (err) {
-        const friendlyMessage = formatAuthError(err, 'google');
-        if (!options?.suppressErrorToast) {
-          pushToast({
-            type: 'error',
-            title: 'Google sign-in failed',
-            description: friendlyMessage,
-          });
-        }
-        return { ok: false, error: friendlyMessage };
-      }
-    },
-    [pushToast],
-  );
+    supabase.auth.getSession().then(({ data }) => {
+      if (!mounted) return;
+      const mapped = mapSupabaseUser(data?.session?.user || null);
+      setSupabaseUser(mapped);
+      setAuthReady(true);
+      void syncWorkspaceWithSupabase();
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!mounted) return;
+      const mapped = mapSupabaseUser(session?.user || null);
+      setSupabaseUser(mapped);
+      setAuthReady(true);
+      void syncWorkspaceWithSupabase();
+    });
+
+    return () => {
+      mounted = false;
+      listener?.subscription?.unsubscribe();
+    };
+  }, [syncWorkspaceWithSupabase]);
+
+  // Debounced auto-save of workspace state to Supabase PostgreSQL
+  useEffect(() => {
+    if (!cloudSynced || workspaceHydrating) return;
+    const timer = setTimeout(() => {
+      void apiFetch('/api/v1/workspace/state', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          repositories,
+          pullRequests,
+          findings,
+          reviewHistory,
+          settings,
+          brainTechnologies,
+          brainRules,
+          brainTips,
+          learnedRules,
+          recommendationDecisions,
+          branchHealthMap,
+          repoAudits,
+          prChats,
+          auditLogs,
+          notifications,
+          scheduledScans,
+        }),
+      }).catch(() => {});
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [
+    cloudSynced,
+    workspaceHydrating,
+    repositories,
+    pullRequests,
+    findings,
+    reviewHistory,
+    settings,
+    brainTechnologies,
+    brainRules,
+    brainTips,
+    learnedRules,
+    recommendationDecisions,
+    branchHealthMap,
+    repoAudits,
+    prChats,
+    auditLogs,
+    notifications,
+    scheduledScans,
+  ]);
 
   const signOut = useCallback(async () => {
     try {
-      if (auth.currentUser) {
-        await firebaseSignOut(auth);
+      if (supabase) {
+        await supabase.auth.signOut();
       }
     } catch {
       // Continue clearing session
@@ -1492,150 +1148,12 @@ export const AppProvider = ({ children }) => {
     }
     setCloudSynced(false);
     setActivePage('dashboard');
-    pushToast({ type: 'info', title: 'Signed out', description: 'You have been signed out safely.' });
-  }, [buildGitHubHeaders, githubSessionToken, githubStatus.connected, pushToast]);
-
-  const persistReviewToFirestore = useCallback(
-    async (
-      pr,
-      newFindings,
-      historyEntry,
-      repoMeta,
-    ) => {
-      if (!firebaseUser || !cloudSynced) return;
-      const safeRepoId = sanitizeFirestoreId(pr.repoId);
-      const safePrId = sanitizeFirestoreId(pr.id);
-      try {
-        if (repoMeta) {
-          const repoRef = doc(db, `orgs/${ORG_ID}/repositories`, safeRepoId);
-          const repoSnap = await getDoc(repoRef);
-          if (!repoSnap.exists()) {
-            await setDoc(repoRef, {
-              name: repoMeta.name.slice(0, 120) || 'repo',
-              fullName: repoMeta.fullName.slice(0, 200) || repoMeta.name.slice(0, 120),
-              defaultBranch: repoMeta.defaultBranch.slice(0, 80) || 'main',
-              language: repoMeta.language.slice(0, 60) || 'Code',
-              prCount: Math.max(0, Math.min(100000, repoMeta.prCount)),
-              findingCount: Math.max(0, Math.min(100000, repoMeta.findingCount)),
-              qualityScore: Math.max(0, Math.min(100, Math.round(repoMeta.qualityScore))),
-              autoReview: Boolean(repoMeta.autoReview),
-              status: repoMeta.status,
-              ownerId: firebaseUser.uid,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            }).catch(() => {});
-          } else {
-            await updateDoc(repoRef, {
-              prCount: Math.max(0, Math.min(100000, repoMeta.prCount)),
-              findingCount: Math.max(0, Math.min(100000, repoMeta.findingCount)),
-              qualityScore: Math.max(0, Math.min(100, Math.round(repoMeta.qualityScore))),
-              updatedAt: serverTimestamp(),
-            }).catch(() => {});
-          }
-        }
-
-        const prRef = doc(db, `orgs/${ORG_ID}/pullRequests`, safePrId);
-        const prSnap = await getDoc(prRef);
-        const clampedScore = Math.max(0, Math.min(100, Math.round(pr.qualityScore)));
-        const clampedDuration = Math.max(0, Math.min(36000, Math.round(pr.reviewDurationSec)));
-        if (!prSnap.exists()) {
-          await setDoc(prRef, {
-            prNumber: Math.max(1, Math.min(1000000, Math.round(pr.prNumber || 1))),
-            title: (pr.title || 'Pull Request').slice(0, 240),
-            repoId: safeRepoId,
-            repoName: (pr.repoName || 'repo').slice(0, 120),
-            authorName: (pr.authorName || currentUserName).slice(0, 120),
-            sourceBranch: (pr.sourceBranch || 'feature').slice(0, 120),
-            targetBranch: (pr.targetBranch || 'main').slice(0, 120),
-            filesChanged: Math.max(0, Math.min(10000, pr.filesChanged)),
-            additions: Math.max(0, Math.min(1000000, pr.additions)),
-            deletions: Math.max(0, Math.min(1000000, pr.deletions)),
-            commitsCount: Math.max(0, Math.min(10000, pr.commitsCount)),
-            qualityScore: clampedScore,
-            reviewStatus: pr.reviewStatus,
-            outcome: pr.outcome,
-            reviewDurationSec: clampedDuration,
-            summary: (pr.summary || '').slice(0, 2000),
-            ownerId: firebaseUser.uid,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          await updateDoc(prRef, {
-            outcome: pr.outcome,
-            reviewStatus: pr.reviewStatus,
-            qualityScore: clampedScore,
-            summary: (pr.summary || '').slice(0, 2000),
-            reviewDurationSec: clampedDuration,
-            updatedAt: serverTimestamp(),
-          });
-        }
-
-        const allowedCategories = new Set([
-          'security',
-          'performance',
-          'correctness',
-          'maintainability',
-          'code_style',
-          'testing',
-          'architecture',
-        ]);
-        for (const f of newFindings.slice(0, 25)) {
-          const safeFindingId = sanitizeFirestoreId(f.id);
-          const firestoreCategory = allowedCategories.has(f.category)
-            ? f.category
-            : f.category === 'scalability'
-              ? 'performance'
-              : f.category === 'reliability'
-                ? 'correctness'
-                : 'maintainability';
-          const firestoreSource = f.source === 'gemini' ? 'gemini' : 'static_analysis';
-          const payload = {
-            prId: safePrId,
-            prNumber: Math.max(1, Math.min(1000000, Math.round(f.prNumber || pr.prNumber || 1))),
-            repoId: safeRepoId,
-            repoName: (f.repoName || pr.repoName || 'repo').slice(0, 120),
-            severity: f.severity,
-            category: firestoreCategory,
-            title: (f.title || 'Code Finding').slice(0, 240),
-            description: (f.description || 'Finding detected').slice(0, 2000),
-            filePath: (f.filePath || 'src/index.ts').slice(0, 300),
-            lineNumber: Math.max(1, Math.min(1000000, Math.round(f.lineNumber || 1))),
-            source: firestoreSource,
-            confidence: Math.max(0, Math.min(1, Number(f.confidence ?? 0.8))),
-            status: f.status,
-            ownerId: firebaseUser.uid,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          };
-          if (f.whyItMatters) payload.whyItMatters = f.whyItMatters.slice(0, 1000);
-          if (f.suggestedFixBefore) payload.suggestedFixBefore = f.suggestedFixBefore.slice(0, 2000);
-          if (f.suggestedFixAfter) payload.suggestedFixAfter = f.suggestedFixAfter.slice(0, 2000);
-          await setDoc(doc(db, `orgs/${ORG_ID}/findings`, safeFindingId), payload).catch(() => {});
-        }
-
-        const safeHistoryId = sanitizeFirestoreId(historyEntry.id);
-        await setDoc(doc(db, `orgs/${ORG_ID}/reviewHistory`, safeHistoryId), {
-          prId: safePrId,
-          prNumber: Math.max(1, Math.min(1000000, Math.round(historyEntry.prNumber || 1))),
-          prTitle: (historyEntry.prTitle || pr.title || 'PR').slice(0, 240),
-          repoId: safeRepoId,
-          repoName: (historyEntry.repoName || pr.repoName || 'repo').slice(0, 120),
-          qualityScore: Math.max(0, Math.min(100, Math.round(historyEntry.qualityScore))),
-          outcome: historyEntry.outcome,
-          reviewDurationSec: Math.max(0, Math.min(36000, Math.round(historyEntry.reviewDurationSec))),
-          reviewerName: (historyEntry.reviewerName || 'Gemini').slice(0, 120),
-          issuesFound: Math.max(0, Math.min(10000, historyEntry.issuesFound)),
-          scoreAlgorithmVersion: (historyEntry.scoreAlgorithmVersion || SCORE_ALGORITHM_VERSION).slice(0, 40),
-          ownerId: firebaseUser.uid,
-          createdAt: serverTimestamp(),
-        }).catch(() => {});
-      } catch (err) {
-        console.error('Firestore review persistence skipped:', err);
-      }
-    },
-    [firebaseUser, cloudSynced, currentUserName],
-  );
+    pushToast({
+      type: 'info',
+      title: 'Signed out',
+      description: 'You have been signed out of the workspace.',
+    });
+  }, [githubStatus.connected, githubSessionToken, buildGitHubHeaders, pushToast]);
 
   const maybeDispatchCriticalAlert = useCallback(
     async (pr, newFindings) => {
@@ -1902,11 +1420,6 @@ export const AppProvider = ({ children }) => {
           targetPrId,
           `Score ${result.qualityScore}/100 with ${result.findings.length} finding(s) via ${result.modelUsed} (${result.aiStatus}).`,
         );
-
-        void persistReviewToFirestore(updatedPr, result.findings, historyEntry, {
-          ...repo,
-          prCount: existingPr ? repo.prCount : repo.prCount + 1,
-        });
         void maybeDispatchCriticalAlert(updatedPr, result.findings);
         void refreshAiHealth();
 
@@ -1941,7 +1454,6 @@ export const AppProvider = ({ children }) => {
       getBrainPayload,
       ingestScanBrainInsights,
       mergeIncomingDecisions,
-      persistReviewToFirestore,
       maybeDispatchCriticalAlert,
       refreshAiHealth,
       pushToast,
@@ -1997,14 +1509,7 @@ export const AppProvider = ({ children }) => {
       ]);
 
       const nextStatus = outcome === 'changes_requested' ? 'needs_review' : 'ai_reviewed';
-      if (firebaseUser && cloudSynced) {
-        const safePrId = sanitizeFirestoreId(prId);
-        updateDoc(doc(db, `orgs/${ORG_ID}/pullRequests`, safePrId), {
-          outcome,
-          reviewStatus: nextStatus,
-          updatedAt: serverTimestamp(),
-        }).catch(() => {});
-      }
+      
 
       appendAuditLog(
         outcome === 'approved' ? 'PR_APPROVED' : 'PR_CHANGES_REQUESTED',
@@ -2019,7 +1524,7 @@ export const AppProvider = ({ children }) => {
         description: comment || 'Review decision recorded in audit log and review history.',
       });
     },
-    [currentRole, pullRequests, currentUserName, findings, firebaseUser, cloudSynced, appendAuditLog, pushToast],
+    [currentRole, pullRequests, currentUserName, findings, supabaseUser, cloudSynced, appendAuditLog, pushToast],
   );
 
   const updateFindingStatus = useCallback(
@@ -2057,16 +1562,7 @@ export const AppProvider = ({ children }) => {
         ),
       );
 
-      if (firebaseUser && cloudSynced) {
-        updateDoc(doc(db, `orgs/${ORG_ID}/findings`, sanitizeFirestoreId(findingId)), {
-          status,
-          updatedAt: serverTimestamp(),
-        }).catch(() => {});
-        updateDoc(doc(db, `orgs/${ORG_ID}/pullRequests`, sanitizeFirestoreId(target.prId)), {
-          qualityScore: Math.max(0, Math.min(100, Math.round(recalculated.score))),
-          updatedAt: serverTimestamp(),
-        }).catch(() => {});
-      }
+      
 
       if (status === 'resolved') {
         syncDecisionFromFindingAction(target, 'applied_by_dev');
@@ -2086,7 +1582,7 @@ export const AppProvider = ({ children }) => {
     [
       findings,
       settings.scoringWeights,
-      firebaseUser,
+      supabaseUser,
       cloudSynced,
       syncDecisionFromFindingAction,
       appendAuditLog,
@@ -2144,12 +1640,7 @@ export const AppProvider = ({ children }) => {
       );
 
       for (const target of targets) {
-        if (firebaseUser && cloudSynced) {
-          updateDoc(doc(db, `orgs/${ORG_ID}/findings`, sanitizeFirestoreId(target.id)), {
-            status,
-            updatedAt: serverTimestamp(),
-          }).catch(() => {});
-        }
+        
         if (status === 'resolved') {
           syncDecisionFromFindingAction(target, 'applied_by_dev');
         } else if (status === 'false_positive') {
@@ -2159,14 +1650,7 @@ export const AppProvider = ({ children }) => {
         }
       }
 
-      if (firebaseUser && cloudSynced) {
-        for (const [prId, score] of scoreByPrId.entries()) {
-          updateDoc(doc(db, `orgs/${ORG_ID}/pullRequests`, sanitizeFirestoreId(prId)), {
-            qualityScore: Math.max(0, Math.min(100, Math.round(score))),
-            updatedAt: serverTimestamp(),
-          }).catch(() => {});
-        }
-      }
+      
 
       appendAuditLog(
         'FINDING_BULK_STATUS_CHANGED',
@@ -2183,7 +1667,7 @@ export const AppProvider = ({ children }) => {
     [
       findings,
       settings.scoringWeights,
-      firebaseUser,
+      supabaseUser,
       cloudSynced,
       syncDecisionFromFindingAction,
       appendAuditLog,
@@ -2198,7 +1682,7 @@ export const AppProvider = ({ children }) => {
       const note = {
         id: `note-${Date.now()}`,
         findingId,
-        authorId: firebaseUser?.uid || 'u-vk',
+        authorId: supabaseUser?.uid || 'u-vk',
         authorName: currentUserName,
         content: trimmed,
         createdAt: new Date().toISOString(),
@@ -2206,19 +1690,11 @@ export const AppProvider = ({ children }) => {
       setFindings((prev) =>
         prev.map((f) => (f.id === findingId ? { ...f, notes: [...(f.notes || []), note] } : f)),
       );
-      if (firebaseUser && cloudSynced) {
-        setDoc(doc(db, `orgs/${ORG_ID}/findingNotes`, sanitizeFirestoreId(note.id)), {
-          findingId: sanitizeFirestoreId(findingId),
-          authorId: firebaseUser.uid,
-          authorName: currentUserName.slice(0, 120),
-          content: trimmed.slice(0, 1000),
-          createdAt: serverTimestamp(),
-        }).catch(() => {});
-      }
+      
       appendAuditLog('FINDING_NOTE_ADDED', 'ReviewFinding', findingId, trimmed.slice(0, 140));
       pushToast({ type: 'success', title: 'Internal note added' });
     },
-    [firebaseUser, cloudSynced, currentUserName, appendAuditLog, pushToast],
+    [supabaseUser, cloudSynced, currentUserName, appendAuditLog, pushToast],
   );
 
   const addInlineCodeNote = useCallback(
@@ -2246,7 +1722,7 @@ export const AppProvider = ({ children }) => {
         const note = {
           id: `note-${Date.now()}`,
           findingId: existingFinding.id,
-          authorId: firebaseUser?.uid || 'u-vk',
+          authorId: supabaseUser?.uid || 'u-vk',
           authorName: currentUserName,
           content: formattedNoteText,
           createdAt: new Date().toISOString(),
@@ -2263,15 +1739,7 @@ export const AppProvider = ({ children }) => {
               : f,
           ),
         );
-        if (firebaseUser && cloudSynced) {
-          setDoc(doc(db, `orgs/${ORG_ID}/findingNotes`, sanitizeFirestoreId(note.id)), {
-            findingId: sanitizeFirestoreId(existingFinding.id),
-            authorId: firebaseUser.uid,
-            authorName: currentUserName.slice(0, 120),
-            content: formattedNoteText.slice(0, 1000),
-            createdAt: serverTimestamp(),
-          }).catch(() => {});
-        }
+        
         appendAuditLog(
           'INLINE_CODE_NOTE_ADDED',
           'ReviewFinding',
@@ -2290,7 +1758,7 @@ export const AppProvider = ({ children }) => {
       const note = {
         id: `note-${Date.now()}`,
         findingId: newFindingId,
-        authorId: firebaseUser?.uid || 'u-vk',
+        authorId: supabaseUser?.uid || 'u-vk',
         authorName: currentUserName,
         content: formattedNoteText,
         createdAt: new Date().toISOString(),
@@ -2325,41 +1793,7 @@ export const AppProvider = ({ children }) => {
 
       setFindings((prev) => [inlineFinding, ...prev]);
 
-      if (firebaseUser && cloudSynced) {
-        const safeFindingId = sanitizeFirestoreId(newFindingId);
-        setDoc(doc(db, `orgs/${ORG_ID}/findings`, safeFindingId), {
-          prId: sanitizeFirestoreId(prId),
-          prNumber: Math.max(1, Math.min(1000000, Math.round(inlineFinding.prNumber))),
-          repoId: sanitizeFirestoreId(inlineFinding.repoId),
-          repoName: inlineFinding.repoName.slice(0, 120),
-          severity: inlineFinding.severity,
-          category: 'maintainability',
-          title: inlineFinding.title.slice(0, 240),
-          description: inlineFinding.description.slice(0, 2000),
-          filePath: filePath.slice(0, 300),
-          lineNumber: safeLine,
-          source: 'static_analysis',
-          confidence: 1,
-          status: 'open',
-          ownerId: firebaseUser.uid,
-          ...(inlineFinding.suggestedFixBefore
-            ? { suggestedFixBefore: inlineFinding.suggestedFixBefore.slice(0, 2000) }
-            : {}),
-          ...(inlineFinding.suggestedFixAfter
-            ? { suggestedFixAfter: inlineFinding.suggestedFixAfter.slice(0, 2000) }
-            : {}),
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        }).catch(() => {});
-
-        setDoc(doc(db, `orgs/${ORG_ID}/findingNotes`, sanitizeFirestoreId(note.id)), {
-          findingId: safeFindingId,
-          authorId: firebaseUser.uid,
-          authorName: currentUserName.slice(0, 120),
-          content: formattedNoteText.slice(0, 1000),
-          createdAt: serverTimestamp(),
-        }).catch(() => {});
-      }
+      
 
       appendAuditLog(
         'INLINE_CODE_NOTE_CREATED',
@@ -2373,7 +1807,7 @@ export const AppProvider = ({ children }) => {
         description: 'Developer can now see your note directly on this line of code.',
       });
     },
-    [pullRequests, findings, firebaseUser, cloudSynced, currentUserName, appendAuditLog, pushToast],
+    [pullRequests, findings, supabaseUser, cloudSynced, currentUserName, appendAuditLog, pushToast],
   );
 
   const addRepository = useCallback(
@@ -2402,49 +1836,21 @@ export const AppProvider = ({ children }) => {
       };
       setRepositories((prev) => [newRepo, ...prev]);
 
-      if (firebaseUser && cloudSynced) {
-        try {
-          await setDoc(doc(db, `orgs/${ORG_ID}/repositories`, newRepo.id), {
-            name: newRepo.name,
-            fullName: newRepo.fullName,
-            defaultBranch: newRepo.defaultBranch,
-            language: newRepo.language,
-            prCount: 0,
-            findingCount: 0,
-            qualityScore: 100,
-            autoReview: newRepo.autoReview,
-            status: 'connected',
-            ownerId: firebaseUser.uid,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        } catch (err) {
-          console.error('Firestore repo write error:', err);
-        }
-      }
+      
 
       appendAuditLog('REPOSITORY_CONNECTED', 'Repository', newRepo.id, `Connected ${newRepo.fullName}`);
       pushToast({ type: 'success', title: 'Repository connected', description: `${newRepo.fullName} is now monitored.` });
     },
-    [currentRole, firebaseUser, cloudSynced, appendAuditLog, pushToast],
+    [currentRole, supabaseUser, cloudSynced, appendAuditLog, pushToast],
   );
 
   const updateRepository = useCallback(
     async (repoId, patch) => {
       setRepositories((prev) => prev.map((r) => (r.id === repoId ? { ...r, ...patch } : r)));
-      if (firebaseUser && cloudSynced && typeof patch.autoReview === 'boolean') {
-        try {
-          await updateDoc(doc(db, `orgs/${ORG_ID}/repositories`, repoId), {
-            autoReview: patch.autoReview,
-            updatedAt: serverTimestamp(),
-          });
-        } catch {
-          // Non-blocking fallback
-        }
-      }
+      
       pushToast({ type: 'success', title: 'Repository configuration saved' });
     },
-    [firebaseUser, cloudSynced, pushToast],
+    [supabaseUser, cloudSynced, pushToast],
   );
 
   const disconnectRepository = useCallback(
@@ -2552,30 +1958,11 @@ export const AppProvider = ({ children }) => {
         minConfidenceThreshold: next.minConfidenceThreshold ?? 0.65,
         useGitHubCommitSuggestions: next.useGitHubCommitSuggestions !== false,
       });
-      if (firebaseUser && cloudSynced && currentRole === 'Admin') {
-        try {
-          await updateDoc(doc(db, 'orgs', ORG_ID), {
-            name: next.organizationName,
-            defaultLanguage: next.defaultLanguage,
-            qualityScoreThreshold: next.qualityScoreThreshold,
-            autoReview: next.autoReview,
-            inlineComments: next.inlineComments,
-            includeSuggestions: next.includeSuggestions,
-            failOnHighSeverity: next.failOnHighSeverity,
-            defaultModel: next.defaultModel,
-            thinkingLevel: next.thinkingLevel,
-            timeoutMs: next.timeoutMs,
-            maxRetries: next.maxRetries,
-            updatedAt: serverTimestamp(),
-          });
-        } catch (err) {
-          console.error('Settings Firestore save skipped:', err);
-        }
-      }
+      
       appendAuditLog('SETTINGS_SAVED', 'OrganizationSettings', ORG_ID, `Threshold=${next.qualityScoreThreshold}, Model=${next.defaultModel}`);
       pushToast({ type: 'success', title: 'Settings saved', description: 'Review rules, accuracy thresholds, and alert preferences updated.' });
     },
-    [currentRole, firebaseUser, cloudSynced, appendAuditLog, pushToast],
+    [currentRole, supabaseUser, cloudSynced, appendAuditLog, pushToast],
   );
 
   const resetSettings = useCallback(() => {
@@ -2768,6 +2155,53 @@ export const AppProvider = ({ children }) => {
     setGithubSessionToken(null);
     setGithubStatus((prev) => ({ ...prev, connected: false, user: null }));
     pushToast({ type: 'info', title: 'GitHub Disconnected', description: 'Your GitHub session has been cleared.' });
+  }, [buildGitHubHeaders, pushToast]);
+
+  const removeGitHubIntegration = useCallback(async () => {
+    try {
+      await apiFetch('/api/v1/github/disconnect', {
+        method: 'POST',
+        headers: buildGitHubHeaders(),
+        credentials: 'include',
+      });
+    } catch {
+      // Ignore network errors on disconnect
+    }
+    setGithubSessionToken(null);
+    setGithubStatus((prev) => ({ ...prev, connected: false, user: null }));
+    setRepositories([]);
+    setPullRequests([]);
+    setFindings([]);
+    setReviewHistory([]);
+    setLastPrSyncAt(null);
+    setIntegrations((prev) =>
+      prev.map((item) =>
+        item.provider === 'github'
+          ? { ...item, status: 'available', connectedReposCount: 0 }
+          : item,
+      ),
+    );
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem(LOCAL_REPO_AUDITS_KEY);
+        window.localStorage.removeItem(LOCAL_BRANCH_HEALTH_KEY);
+        window.localStorage.removeItem(LOCAL_PR_CHATS_KEY);
+        window.localStorage.removeItem(LOCAL_RECOMMENDATION_DECISIONS_KEY);
+        window.localStorage.removeItem(LOCAL_SCHEDULES_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    try {
+      await apiFetch('/api/v1/workspace/state', { method: 'DELETE' });
+    } catch {
+      // Ignore network errors
+    }
+    pushToast({
+      type: 'info',
+      title: 'GitHub Removed',
+      description: 'Disconnected GitHub and cleared synced repositories, PRs, and cached findings.',
+    });
   }, [buildGitHubHeaders, pushToast]);
 
   const fetchMyGitHubRepos = useCallback(async () => {
@@ -3248,8 +2682,6 @@ export const AppProvider = ({ children }) => {
           rulesProfile: 'strict',
           lastReviewAt: now,
         };
-
-        void persistReviewToFirestore(newPr, targetFindings, historyEntry, repoRecord);
         void maybeDispatchCriticalAlert(newPr, targetFindings);
         void refreshAiHealth();
 
@@ -3280,7 +2712,6 @@ export const AppProvider = ({ children }) => {
       waitForQueuedJob,
       recordBranchHealth,
       appendAuditLog,
-      persistReviewToFirestore,
       maybeDispatchCriticalAlert,
       refreshAiHealth,
       pushToast,
@@ -3857,8 +3288,6 @@ export const AppProvider = ({ children }) => {
           data.repoMeta.fullName,
           `Analyzed diff (${data.title}) with score ${data.qualityScore}/100 and ${data.findings.length} finding(s).`,
         );
-
-        void persistReviewToFirestore(newPr, data.findings, historyEntry, repoRecord);
         void maybeDispatchCriticalAlert(newPr, data.findings);
         void refreshAiHealth();
 
@@ -3884,7 +3313,6 @@ export const AppProvider = ({ children }) => {
       ingestScanBrainInsights,
       mergeIncomingDecisions,
       appendAuditLog,
-      persistReviewToFirestore,
       maybeDispatchCriticalAlert,
       refreshAiHealth,
       pushToast,
@@ -4403,27 +3831,7 @@ export const AppProvider = ({ children }) => {
       };
       setBrainTechnologies((prev) => [...prev, tech]);
 
-      if (firebaseUser && cloudSynced) {
-        void setDoc(doc(db, `orgs/${ORG_ID}/brainTechnologies`, tech.id), {
-          slug: tech.slug,
-          name: tech.name,
-          description: tech.description,
-          iconKey: 'custom',
-          filePatterns: tech.filePatterns,
-          detectionKeywords: tech.detectionKeywords,
-          isCore: tech.isBuiltIn,
-          enabled: tech.enabled,
-          ownerId: firebaseUser.uid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        }).catch((err) => {
-          try {
-            handleFirestoreError(err, OperationType.WRITE, `orgs/${ORG_ID}/brainTechnologies/${tech.id}`);
-          } catch {
-            // Keep local state
-          }
-        });
-      }
+      
 
       appendAuditLog('BRAIN_TECH_ADDED', 'BrainTechnology', tech.id, `Added custom technology memory: ${tech.name}`);
       pushToast({
@@ -4433,7 +3841,7 @@ export const AppProvider = ({ children }) => {
       });
       return tech;
     },
-    [firebaseUser, cloudSynced, appendAuditLog, pushToast],
+    [supabaseUser, cloudSynced, appendAuditLog, pushToast],
   );
 
   const updateBrainTechnology = useCallback(
@@ -4459,22 +3867,9 @@ export const AppProvider = ({ children }) => {
         ),
       );
 
-      if (firebaseUser && cloudSynced) {
-        const safeId = sanitizeFirestoreId(techId);
-        const firestorePatch = { updatedAt: serverTimestamp() };
-        if (patch.name !== undefined) firestorePatch.name = patch.name.trim().slice(0, 80);
-        if (patch.description !== undefined) firestorePatch.description = patch.description.trim().slice(0, 400);
-        if (patch.filePatterns !== undefined) {
-          firestorePatch.filePatterns = patch.filePatterns.map((p) => p.trim()).filter(Boolean).slice(0, 30);
-        }
-        if (patch.detectionKeywords !== undefined) {
-          firestorePatch.detectionKeywords = patch.detectionKeywords.map((k) => k.trim()).filter(Boolean).slice(0, 40);
-        }
-        if (patch.enabled !== undefined) firestorePatch.enabled = patch.enabled;
-        void updateDoc(doc(db, `orgs/${ORG_ID}/brainTechnologies`, safeId), firestorePatch).catch(() => {});
-      }
+      
     },
-    [firebaseUser, cloudSynced],
+    [supabaseUser, cloudSynced],
   );
 
   const deleteBrainTechnology = useCallback(
@@ -4484,10 +3879,7 @@ export const AppProvider = ({ children }) => {
       setBrainTechnologies((prev) => prev.filter((t) => t.id !== techId));
       setBrainRules((prev) => prev.filter((r) => r.technologyId !== techId));
 
-      if (firebaseUser && cloudSynced) {
-        const safeId = sanitizeFirestoreId(techId);
-        void deleteDoc(doc(db, `orgs/${ORG_ID}/brainTechnologies`, safeId)).catch(() => {});
-      }
+      
 
       pushToast({
         type: 'info',
@@ -4495,7 +3887,7 @@ export const AppProvider = ({ children }) => {
         description: 'Custom technology memory and its rules were removed from Brain.',
       });
     },
-    [brainTechnologies, firebaseUser, cloudSynced, pushToast],
+    [brainTechnologies, supabaseUser, cloudSynced, pushToast],
   );
 
   const addBrainRule = useCallback(
@@ -4519,30 +3911,7 @@ export const AppProvider = ({ children }) => {
       };
       setBrainRules((prev) => [rule, ...prev]);
 
-      if (firebaseUser && cloudSynced) {
-        void setDoc(doc(db, `orgs/${ORG_ID}/brainRules`, rule.id), {
-          technologyId: rule.technologyId,
-          title: rule.title,
-          instruction: rule.instruction,
-          priority: rule.priority,
-          targetLayers: rule.targetLayers,
-          filePattern: rule.filePattern,
-          badExample: rule.badExample,
-          goodExample: rule.goodExample,
-          enabled: rule.enabled,
-          source: rule.source,
-          timesApplied: rule.timesApplied,
-          ownerId: firebaseUser.uid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        }).catch((err) => {
-          try {
-            handleFirestoreError(err, OperationType.WRITE, `orgs/${ORG_ID}/brainRules/${rule.id}`);
-          } catch {
-            // Keep local state
-          }
-        });
-      }
+      
 
       const tech = brainTechnologies.find((t) => t.id === rule.technologyId);
       appendAuditLog(
@@ -4558,7 +3927,7 @@ export const AppProvider = ({ children }) => {
       });
       return rule;
     },
-    [brainTechnologies, firebaseUser, cloudSynced, appendAuditLog, pushToast],
+    [brainTechnologies, supabaseUser, cloudSynced, appendAuditLog, pushToast],
   );
 
   const updateBrainRule = useCallback(
@@ -4586,40 +3955,22 @@ export const AppProvider = ({ children }) => {
         ),
       );
 
-      if (firebaseUser && cloudSynced) {
-        const safeId = sanitizeFirestoreId(ruleId);
-        const firestorePatch = { updatedAt: serverTimestamp() };
-        if (patch.technologyId !== undefined) firestorePatch.technologyId = sanitizeFirestoreId(patch.technologyId);
-        if (patch.title !== undefined) firestorePatch.title = patch.title.trim().slice(0, 160);
-        if (patch.instruction !== undefined) firestorePatch.instruction = patch.instruction.trim().slice(0, 2000);
-        if (patch.priority !== undefined) firestorePatch.priority = patch.priority;
-        if (patch.targetLayers !== undefined) {
-          firestorePatch.targetLayers = patch.targetLayers.map((l) => l.trim()).filter(Boolean).slice(0, 15);
-        }
-        if (patch.filePattern !== undefined) firestorePatch.filePattern = patch.filePattern.trim().slice(0, 240);
-        if (patch.badExample !== undefined) firestorePatch.badExample = patch.badExample.trim().slice(0, 2000);
-        if (patch.goodExample !== undefined) firestorePatch.goodExample = patch.goodExample.trim().slice(0, 2000);
-        if (patch.enabled !== undefined) firestorePatch.enabled = patch.enabled;
-        void updateDoc(doc(db, `orgs/${ORG_ID}/brainRules`, safeId), firestorePatch).catch(() => {});
-      }
+      
     },
-    [firebaseUser, cloudSynced],
+    [supabaseUser, cloudSynced],
   );
 
   const deleteBrainRule = useCallback(
     (ruleId) => {
       setBrainRules((prev) => prev.filter((r) => r.id !== ruleId));
-      if (firebaseUser && cloudSynced) {
-        const safeId = sanitizeFirestoreId(ruleId);
-        void deleteDoc(doc(db, `orgs/${ORG_ID}/brainRules`, safeId)).catch(() => {});
-      }
+      
       pushToast({
         type: 'info',
         title: 'Brain Rule Removed',
         description: 'Instruction removed from technology memory.',
       });
     },
-    [firebaseUser, cloudSynced, pushToast],
+    [supabaseUser, cloudSynced, pushToast],
   );
 
   const quickTeachBrainRule = useCallback(
@@ -4670,16 +4021,10 @@ export const AppProvider = ({ children }) => {
       setBrainTips((prev) =>
         prev.map((t) => (t.id === tipId ? { ...t, status: 'accepted' } : t)),
       );
-      if (firebaseUser && cloudSynced) {
-        const safeId = sanitizeFirestoreId(tipId);
-        void updateDoc(doc(db, `orgs/${ORG_ID}/brainTips`, safeId), {
-          status: 'accepted',
-          updatedAt: serverTimestamp(),
-        }).catch(() => {});
-      }
+      
       return createdRule;
     },
-    [brainTips, addBrainRule, firebaseUser, cloudSynced],
+    [brainTips, addBrainRule, supabaseUser, cloudSynced],
   );
 
   const dismissBrainTip = useCallback(
@@ -4687,15 +4032,9 @@ export const AppProvider = ({ children }) => {
       setBrainTips((prev) =>
         prev.map((t) => (t.id === tipId ? { ...t, status: 'dismissed' } : t)),
       );
-      if (firebaseUser && cloudSynced) {
-        const safeId = sanitizeFirestoreId(tipId);
-        void updateDoc(doc(db, `orgs/${ORG_ID}/brainTips`, safeId), {
-          status: 'dismissed',
-          updatedAt: serverTimestamp(),
-        }).catch(() => {});
-      }
+      
     },
-    [firebaseUser, cloudSynced],
+    [supabaseUser, cloudSynced],
   );
 
   const addLearnedRule = useCallback(
@@ -4934,16 +4273,7 @@ export const AppProvider = ({ children }) => {
               ),
             );
 
-            if (firebaseUser && cloudSynced) {
-              updateDoc(doc(db, `orgs/${ORG_ID}/findings`, sanitizeFirestoreId(targetFinding.id)), {
-                status: 'false_positive',
-                updatedAt: serverTimestamp(),
-              }).catch(() => {});
-              updateDoc(doc(db, `orgs/${ORG_ID}/pullRequests`, sanitizeFirestoreId(prId)), {
-                qualityScore: Math.max(0, Math.min(100, Math.round(recalculated.score))),
-                updatedAt: serverTimestamp(),
-              }).catch(() => {});
-            }
+            
 
             dismissedFindingId = targetFinding.id;
             dismissedFindingTitle = targetFinding.title;
@@ -5014,7 +4344,7 @@ export const AppProvider = ({ children }) => {
       settings.scoringWeights,
       getApplicableRulesPayload,
       syncDecisionFromFindingAction,
-      firebaseUser,
+      supabaseUser,
       cloudSynced,
       appendAuditLog,
       pushToast,
@@ -5049,7 +4379,7 @@ export const AppProvider = ({ children }) => {
     selectPrAndNavigate,
     globalSearch,
     setGlobalSearch,
-    firebaseUser,
+    supabaseUser,
     authReady,
     githubStatusReady,
     workspaceHydrating,
@@ -5057,10 +4387,9 @@ export const AppProvider = ({ children }) => {
     cloudSynced,
     currentRole,
     currentUserName: authIdentity.isAuthenticated ? authIdentity.displayName : currentUserName,
-    currentUserEmail: firebaseUser?.email || 'vishal@techplatform.io',
+    currentUserEmail: supabaseUser?.email || 'vishal@techplatform.io',
     currentUserSubtitle: authIdentity.subtitle,
     currentUserInitials: authIdentity.isAuthenticated ? authIdentity.initials : currentUserInitials,
-    signInWithGoogle,
     signOut,
     switchPreviewRole: setPreviewRole,
     repositories,
@@ -5086,6 +4415,7 @@ export const AppProvider = ({ children }) => {
     refreshGitHubStatus,
     connectGitHubOAuth,
     disconnectGitHubOAuth,
+    removeGitHubIntegration,
     fetchMyGitHubRepos,
     fetchGitHubReposByUsername,
     importGitHubRepo,

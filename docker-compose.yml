@@ -17,10 +17,6 @@ services:
       PORT: 3000
       APP_URL: ${APP_URL:-http://localhost:3000}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
-      REDIS_URL: redis://redis:6379
-    depends_on:
-      redis:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/health/live"]
       interval: 30s
@@ -40,32 +36,6 @@ services:
     depends_on:
       - backend
 
-  redis:
-    image: redis:7-alpine
-    container_name: ai-code-reviewer-redis
-    restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-
-  sqlserver:
-    image: mcr.microsoft.com/mssql/server:2022-latest
-    container_name: ai-code-reviewer-sqlserver
-    restart: unless-stopped
-    profiles: ["self-hosted-sql"]
-    environment:
-      ACCEPT_EULA: "Y"
-      MSSQL_SA_PASSWORD: ${MSSQL_PASSWORD}
-    ports:
-      - "1433:1433"
-    volumes:
-      - mssql_data:/var/opt/mssql
-
   # Free open-source PostgreSQL + pgvector container for Hybrid Vector RAG (`docker compose --profile pgvector-rag up -d`)
   pgvector:
     image: pgvector/pgvector:pg16
@@ -83,6 +53,4 @@ services:
       - ./backend/database/migrations/002_pgvector_rag.sql:/docker-entrypoint-initdb.d/002_pgvector_rag.sql:ro
 
 volumes:
-  redis_data:
-  mssql_data:
   pgvector_data:

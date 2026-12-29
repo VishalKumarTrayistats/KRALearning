@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
-  Bell,
   Check,
   CheckCircle2,
   Copy,
@@ -17,19 +16,16 @@ import {
   RefreshCw,
   Search,
   Send,
-  Shield,
   Sliders,
   X,
 } from 'lucide-react';
-import { computeAiAccuracyMetrics } from '../shared/reviewAccuracy.js';
 import {
   AnalysisStageScene,
   InlineSyncNotice,
   SettingsLoadingScene,
 } from '../components/common/LoadingScenes.jsx';
-import { PageVisualBanner } from '../components/common/VisualAssets.jsx';
 import { DaisyThemeSwitcher } from '../components/common/DaisyThemeSwitcher.jsx';
-import { ConfirmDialog, SeverityBadge } from '../components/common/ui.jsx';
+import { ConfirmDialog } from '../components/common/ui.jsx';
 import { ReviewQueuePanel } from '../components/review/ReviewQueueScene.jsx';
 import { useApp } from '../context/AppContext.jsx';
 import { formatRelativeTime } from '../utils/formatters.js';
@@ -69,6 +65,7 @@ export const SettingsPage = ({
     refreshGitHubStatus,
     connectGitHubOAuth,
     disconnectGitHubOAuth,
+    removeGitHubIntegration,
     fetchMyGitHubRepos,
     fetchGitHubRepoInfo,
     analyzeGitHubTarget,
@@ -85,11 +82,9 @@ export const SettingsPage = ({
     cancelQueuedJob,
   } = useApp();
 
-  const accuracyMetrics = computeAiAccuracyMetrics(findings);
   const [activeTab, setActiveTab] = useState(initialTab);
   const [draft, setDraft] = useState(settings);
   const [testingAi, setTestingAi] = useState(false);
-  const [testingSlack, setTestingSlack] = useState(false);
   const [loadingQueue, setLoadingQueue] = useState(false);
   const [queueSnapshot, setQueueSnapshot] = useState(null);
 
@@ -223,48 +218,6 @@ export const SettingsPage = ({
     }
   };
 
-  const handleTestSlackAlert = async () => {
-    const url = draft.slackWebhookUrl.trim();
-    if (!url) {
-      pushToast({
-        type: 'warning',
-        title: 'Webhook URL Required',
-        description: 'Enter an HTTPS Slack or alert webhook URL first.',
-      });
-      return;
-    }
-    setTestingSlack(true);
-    try {
-      const res = await apiFetch('/api/v1/alerts/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          webhookUrl: url,
-          title: 'Test Alert Connection',
-          repoName: draft.organizationName || 'Workspace',
-          qualityScore: 94,
-          criticalCount: 0,
-          highCount: 0,
-          summary: 'AI Code Reviewer alert webhook is connected and ready to report high/critical findings.',
-        }),
-      });
-      const json = await safeReadJson(res);
-      pushToast({
-        type: json.ok ? 'success' : 'error',
-        title: json.ok ? 'Test Alert Delivered' : 'Alert Delivery Failed',
-        description: json.data?.message || json.error || 'Check your webhook URL and try again.',
-      });
-    } catch (err) {
-      pushToast({
-        type: 'error',
-        title: 'Alert Test Error',
-        description: err instanceof Error ? err.message : 'Unable to reach server.',
-      });
-    } finally {
-      setTestingSlack(false);
-    }
-  };
-
   const handleLookupRepo = async (targetInput) => {
     const queryValue = (targetInput ?? repoInput).trim();
     if (!queryValue) {
@@ -391,10 +344,7 @@ export const SettingsPage = ({
   const tabs = [
     { id: 'general', label: 'General' },
     { id: 'github', label: 'GitHub & Webhooks' },
-    { id: 'rules', label: 'Review Rules' },
     { id: 'ai_model', label: 'AI Model & Quota' },
-    { id: 'notifications', label: 'Notifications' },
-    { id: 'security', label: 'Security & RBAC' },
   ];
 
   if (workspaceHydrating && !settings.organizationName) {
@@ -402,14 +352,13 @@ export const SettingsPage = ({
   }
 
   return (
-    <div className="space-y-6">
-      <PageVisualBanner
-        visual="integrationsBridge"
-        alt="Workspace policy, GitHub OAuth, and AI review configuration"
-        eyebrow="Workspace & Connections"
-        title="Settings"
-        description="Configure GitHub OAuth & webhooks, AI review rules, quality checks, model settings, and organization preferences."
-      />
+    <div className="space-y-5">
+      <div className="bg-base-100 border border-base-300 rounded-2xl p-5">
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-base-content">Settings</h1>
+        <p className="text-xs text-base-content/60 mt-1">
+          Configure workspace thresholds, GitHub OAuth &amp; webhooks, and AI model quota.
+        </p>
+      </div>
 
       {/* Tabs */}
       <div
@@ -493,16 +442,32 @@ export const SettingsPage = ({
                       <LogOut className="w-3.5 h-3.5" />
                       Disconnect
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => void removeGitHubIntegration()}
+                      className="btn btn-error btn-sm text-xs gap-1.5"
+                    >
+                      Remove GitHub Data
+                    </button>
                   </>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => void connectGitHubOAuth()}
-                    className="btn btn-neutral btn-sm text-xs gap-2"
-                  >
-                    <Github className="w-4 h-4" />
-                    Connect with GitHub (OAuth)
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void connectGitHubOAuth()}
+                      className="btn btn-neutral btn-sm text-xs gap-2"
+                    >
+                      <Github className="w-4 h-4" />
+                      Connect with GitHub (OAuth)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void removeGitHubIntegration()}
+                      className="btn btn-outline btn-error btn-sm text-xs gap-1.5"
+                    >
+                      Remove GitHub Data
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -1068,184 +1033,6 @@ export const SettingsPage = ({
             </div>
           )}
 
-          {activeTab === 'rules' && (
-            <div className="space-y-5">
-              {/* AI Accuracy & Precision Telemetry */}
-              <div className="bg-base-100 border border-base-300 rounded-xl p-5">
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <h2 className="text-sm font-bold text-base-content">AI Review Precision &amp; Signal Quality</h2>
-                  <span className="text-xs text-base-content/60 tabular-nums">
-                    {accuracyMetrics.totalFindings} total findings tracked
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                  <div className="bg-base-200/60 border border-base-300 rounded-lg p-3">
-                    <span className="text-base-content/60 block">Signal Rate</span>
-                    <span className="text-lg font-bold font-mono text-success tabular-nums mt-0.5 block">
-                      {accuracyMetrics.totalFindings > 0 ? `${accuracyMetrics.signalRatePct}%` : '—'}
-                    </span>
-                  </div>
-                  <div className="bg-base-200/60 border border-base-300 rounded-lg p-3">
-                    <span className="text-base-content/60 block">False-Positive Rate</span>
-                    <span className="text-lg font-bold font-mono text-base-content tabular-nums mt-0.5 block">
-                      {accuracyMetrics.totalFindings > 0 ? `${accuracyMetrics.falsePositiveRatePct}%` : '—'}
-                    </span>
-                  </div>
-                  <div className="bg-base-200/60 border border-base-300 rounded-lg p-3">
-                    <span className="text-base-content/60 block">Pass-2 Verified</span>
-                    <span className="text-lg font-bold font-mono text-primary tabular-nums mt-0.5 block">
-                      {accuracyMetrics.verifiedSecondPassCount}
-                    </span>
-                  </div>
-                  <div className="bg-base-200/60 border border-base-300 rounded-lg p-3">
-                    <span className="text-base-content/60 block">Avg Confidence</span>
-                    <span className="text-lg font-bold font-mono text-base-content tabular-nums mt-0.5 block">
-                      {accuracyMetrics.totalFindings > 0 ? `${accuracyMetrics.avgConfidencePct}%` : '—'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-base-100 border border-base-300 rounded-xl p-6">
-                <h2 className="text-base font-bold text-base-content mb-1 flex items-center gap-2">
-                  <Sliders className="w-4 h-4 text-primary" />
-                  Active Deterministic &amp; AI Rule Packs
-                </h2>
-                <p className="text-xs text-base-content/60 mb-4">
-                  Toggle individual analyzers executed during every pull request review. Manage stack-specific rules and Learned Memory in{' '}
-                  <button
-                    type="button"
-                    onClick={() => navigate('brain')}
-                    className="text-primary font-semibold hover:underline"
-                  >
-                    Brain
-                  </button>.
-                </p>
-                <div className="divide-y divide-base-200">
-                  {draft.rules.map((rule) => (
-                    <div key={rule.id} className="py-3.5 flex items-center justify-between gap-4">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-semibold text-base-content">{rule.name}</span>
-                          <SeverityBadge severity={rule.severity} />
-                        </div>
-                        <p className="text-xs text-base-content/60 mt-1">{rule.description}</p>
-                      </div>
-                      <input
-                        type="checkbox"
-                        aria-label={`Enable rule ${rule.name}`}
-                        disabled={!canEdit}
-                        checked={rule.enabled}
-                        onChange={(e) =>
-                          setDraft({
-                            ...draft,
-                            rules: draft.rules.map((r) =>
-                              r.id === rule.id ? { ...r, enabled: e.target.checked } : r,
-                            ),
-                          })
-                        }
-                        className="checkbox checkbox-primary checkbox-sm shrink-0"
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="bg-base-100 border border-base-300 rounded-xl p-6">
-                <h2 className="text-base font-bold text-base-content mb-3">
-                  Deterministic Score Deduction Weights
-                </h2>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                  {(['critical', 'high', 'medium', 'low', 'informational']).map((sev) => (
-                    <div key={sev}>
-                      <label
-                        htmlFor={`weight-${sev}`}
-                        className="block text-xs font-semibold text-base-content/80 capitalize mb-1"
-                      >
-                        {sev}
-                      </label>
-                      <input
-                        id={`weight-${sev}`}
-                        type="number"
-                        min={0}
-                        max={40}
-                        disabled={!canEdit}
-                        value={draft.scoringWeights[sev]}
-                        onChange={(e) =>
-                          setDraft({
-                            ...draft,
-                            scoringWeights: {
-                              ...draft.scoringWeights,
-                              [sev]: Math.max(0, Number(e.target.value) || 0),
-                            },
-                          })
-                        }
-                        className="input input-bordered input-sm w-full font-mono tabular-nums bg-base-100"
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Custom Organization REVIEW_RULES.md Guidelines */}
-              <div className="bg-base-100 border border-base-300 rounded-xl p-6 space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-base font-bold text-base-content flex items-center gap-2">
-                      <FileText className="w-4 h-4 text-primary" />
-                      Custom Organization Review Guidelines (REVIEW_RULES.md)
-                    </h2>
-                    <p className="text-xs text-base-content/60 mt-0.5">
-                      Enforced automatically on every Pull Request, Repository Audit, and Branch/Commit Diff review.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={!canEdit}
-                      onClick={() =>
-                        setDraft({
-                          ...draft,
-                          customReviewGuidelines: `# REVIEW_RULES.md — Node.js / Express Architecture Rules
-- Route handlers in routes/ must attach Joi/Zod validators before calling serviceController/.
-- Controllers in serviceController/ must never import databaseDao/ directly; always go through services/.
-- All MSSQL/MySQL queries in databaseDao/ must use parameterized inputs (never string interpolation).
-- RabbitMQ consumers and vendor HTTP calls must implement timeouts, idempotency, and structured Winston logging.
-- Avoid N+1 awaits inside for/forEach loops; batch database lookups with IN clauses or Promise.allSettled.`,
-                        })
-                      }
-                      className="btn btn-soft btn-primary btn-xs"
-                    >
-                      Load Layered Node.js Preset
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!canEdit}
-                      onClick={() => setDraft({ ...draft, customReviewGuidelines: '' })}
-                      className="btn btn-ghost btn-xs border border-base-300"
-                    >
-                      Clear
-                    </button>
-                  </div>
-                </div>
-                <textarea
-                  aria-label="Custom organization review guidelines"
-                  rows={7}
-                  maxLength={4000}
-                  disabled={!canEdit}
-                  value={draft.customReviewGuidelines}
-                  onChange={(e) => setDraft({ ...draft, customReviewGuidelines: e.target.value })}
-                  placeholder="# REVIEW_RULES.md&#10;- Describe architecture, security, naming, and testing conventions for your repositories..."
-                  className="textarea textarea-bordered w-full text-xs font-mono leading-relaxed bg-base-200/50 focus:bg-base-100"
-                />
-                <div className="flex items-center justify-between text-[11px] text-base-content/60">
-                  <span>Applied alongside deterministic security checks (cannot weaken security guards).</span>
-                  <span className="font-mono tabular-nums">{draft.customReviewGuidelines.length} / 4000 chars</span>
-                </div>
-              </div>
-            </div>
-          )}
-
           {activeTab === 'ai_model' && (
             <div className="space-y-5">
               {/* Server-side Provider Health & Telemetry */}
@@ -1615,129 +1402,6 @@ export const SettingsPage = ({
                       className="input input-bordered input-sm h-10 w-full font-mono bg-base-100"
                     />
                   </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'notifications' && (
-            <div className="space-y-5">
-              <div className="bg-base-100 border border-base-300 rounded-xl p-6">
-                <h2 className="text-base font-bold text-base-content mb-2">Alert &amp; Digest Preferences</h2>
-                <ToggleRow
-                  label="Critical & High security finding alerts"
-                  description="Automatically notify in-app and dispatch to your Slack/webhook URL when critical or high issues are found."
-                  checked={draft.notifyOnCriticalFinding}
-                  disabled={!canEdit}
-                  onChange={(v) => setDraft({ ...draft, notifyOnCriticalFinding: v })}
-                />
-                <ToggleRow
-                  label="Pull request review completion alerts"
-                  description="Send in-app notification once deterministic checks and Gemini audit finish."
-                  checked={draft.notifyOnPrReviewed}
-                  disabled={!canEdit}
-                  onChange={(v) => setDraft({ ...draft, notifyOnPrReviewed: v })}
-                />
-                <ToggleRow
-                  label="Weekly quality executive digest"
-                  description="Deliver a weekly summary of repository quality score trends and recurring findings."
-                  checked={draft.weeklyDigestEmail}
-                  disabled={!canEdit}
-                  onChange={(v) => setDraft({ ...draft, weeklyDigestEmail: v })}
-                />
-              </div>
-
-              <div className="bg-base-100 border border-base-300 rounded-xl p-6 space-y-3">
-                <div>
-                  <h2 className="text-base font-bold text-base-content flex items-center gap-2">
-                    <Bell className="w-4 h-4 text-primary" />
-                    Slack / Webhook Security Alerts
-                  </h2>
-                  <p className="text-xs text-base-content/60 mt-0.5">
-                    Send real-time Slack or webhook notifications whenever a review detects critical or high-severity findings.
-                  </p>
-                </div>
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                  <input
-                    type="url"
-                    aria-label="Slack or alert webhook URL"
-                    disabled={!canEdit}
-                    value={draft.slackWebhookUrl}
-                    onChange={(e) => setDraft({ ...draft, slackWebhookUrl: e.target.value })}
-                    placeholder="https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXX"
-                    className="input input-bordered input-sm h-10 flex-1 text-xs font-mono bg-base-100"
-                  />
-                  <button
-                    type="button"
-                    disabled={testingSlack || !draft.slackWebhookUrl.trim()}
-                    onClick={() => void handleTestSlackAlert()}
-                    className="btn btn-neutral btn-sm h-10 text-xs gap-1.5 whitespace-nowrap"
-                  >
-                    {testingSlack ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                    Send Test Alert
-                  </button>
-                </div>
-                <p className="text-[11px] text-base-content/55">
-                  Only public HTTPS webhook endpoints are permitted (private IPs and localhost are blocked server-side).
-                </p>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'security' && (
-            <div className="space-y-5">
-              <div className="bg-base-100 border border-base-300 rounded-xl p-6">
-                <h2 className="text-base font-bold text-base-content mb-2 flex items-center gap-2">
-                  <Shield className="w-4 h-4 text-primary" />
-                  Webhook &amp; Prompt-Injection Safeguards
-                </h2>
-                <ToggleRow
-                  label="Enforce GitHub HMAC-SHA256 webhook verification"
-                  description="Reject any webhook delivery lacking a valid constant-time X-Hub-Signature-256 header."
-                  checked={draft.enforceWebhookHmac}
-                  disabled={!canEdit}
-                  onChange={(v) => setDraft({ ...draft, enforceWebhookHmac: v })}
-                />
-              </div>
-
-              <div className="bg-base-100 border border-base-300 rounded-xl p-6">
-                <h2 className="text-base font-bold text-base-content mb-3">
-                  Role-Based Access Control (RBAC) Matrix
-                </h2>
-                <div className="overflow-x-auto">
-                  <table className="table table-xs w-full text-left text-xs border-collapse">
-                    <thead>
-                      <tr className="border-b border-base-300 text-base-content/65">
-                        <th className="py-2 pr-4 font-semibold">Capability</th>
-                        <th className="py-2 px-3 font-semibold text-center">Admin</th>
-                        <th className="py-2 px-3 font-semibold text-center">Tech Lead</th>
-                        <th className="py-2 px-3 font-semibold text-center">Reviewer</th>
-                        <th className="py-2 px-3 font-semibold text-center">Developer</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-base-200 text-base-content/80">
-                      {[
-                        ['Manage team members & roles', true, false, false, false],
-                        ['Connect / disconnect repositories & integrations', true, false, false, false],
-                        ['Configure global AI model & review rules', true, true, false, false],
-                        ['Mark advisory review status & export suggestions', true, true, true, false],
-                        ['Trigger AI PR review & resolve findings', true, true, true, true],
-                      ].map(([cap, a, tl, rev, dev]) => (
-                        <tr key={String(cap)}>
-                          <td className="py-2.5 pr-4 font-medium">{String(cap)}</td>
-                          {[a, tl, rev, dev].map((allowed, i) => (
-                            <td key={i} className="py-2.5 px-3 text-center font-mono">
-                              {allowed ? (
-                                <span className="text-success font-bold">Yes</span>
-                              ) : (
-                                <span className="text-base-content/40">—</span>
-                              )}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
                 </div>
               </div>
             </div>

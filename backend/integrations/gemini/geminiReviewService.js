@@ -46,6 +46,12 @@ export const CodeComparisonSchema = z.object({
   newCodeScenario: z.string().min(6).max(650).optional(),
 });
 
+/**
+ * TECHNOLOGY: Zod Runtime Schema Validation (Structured LLM Outputs)
+ * USE: Validates the raw JSON returned by Gemini/OpenAI at runtime against strict
+ *      types, enums, and length limits so malformed or hallucinated fields never
+ *      crash downstream scoring, DB writes, or React rendering.
+ */
 export const GeminiFindingSchema = z.object({
   title: z.string().min(3).max(200),
   description: z.string().min(5).max(1500),
@@ -643,6 +649,11 @@ const providerStats = {
   cooldownUntil: null,
 };
 
+/**
+ * TECHNOLOGY: `@google/genai` Official Node.js SDK (Server-Side Provider Adapter)
+ * USE: Creates an isolated Gemini client per API key slot inside the backend so
+ *      API keys never leave the server and routes stay decoupled from vendor SDKs.
+ */
 function createGeminiClientForKey(apiKey) {
   return new GoogleGenAI({
     apiKey,
@@ -654,6 +665,13 @@ function createGeminiClientForKey(apiKey) {
   });
 }
 
+/**
+ * TECHNOLOGY: Multi-Vendor LLM Failover + `AbortSignal.timeout()` + `temperature: 0`
+ * USE: Calls OpenAI's `/chat/completions` endpoint with `json_object` mode as an
+ *      automatic failover when Gemini keys hit 429/rate limits. `AbortSignal.timeout`
+ *      prevents hung HTTP calls from exhausting Node.js sockets/workers, and
+ *      `temperature: 0` makes code-review outputs reproducible.
+ */
 async function callOpenAiStructuredJson(params) {
   const baseUrl = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
   const response = await fetch(`${baseUrl}/chat/completions`, {

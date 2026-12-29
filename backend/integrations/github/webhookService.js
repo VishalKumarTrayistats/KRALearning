@@ -10,7 +10,10 @@ export function computeGitHubSignature(rawBody, secret) {
 }
 
 /**
- * Constant-time verification of `X-Hub-Signature-256` against raw request bytes.
+ * TECHNOLOGY: HMAC-SHA256 + Constant-Time Comparison (`crypto.timingSafeEqual`)
+ * USE: Proves incoming webhooks genuinely came from GitHub and weren't tampered with
+ *      in transit. Using `timingSafeEqual` prevents timing side-channel attacks when
+ *      comparing `X-Hub-Signature-256` against the expected digest.
  */
 export function verifyGitHubSignature(
   rawBody,
@@ -30,8 +33,9 @@ export function verifyGitHubSignature(
 }
 
 /**
- * Idempotent delivery deduplication store backed by delivery IDs.
- * Prevents duplicate review jobs when GitHub retries webhook deliveries.
+ * TECHNOLOGY: Idempotent Event Deduplication (Bounded Delivery-ID Set)
+ * USE: Prevents duplicate AI review jobs (and wasted LLM tokens) when GitHub
+ *      retries webhook deliveries during network timeouts.
  */
 export class WebhookDeduplicationStore {
   seenIds = new Set();

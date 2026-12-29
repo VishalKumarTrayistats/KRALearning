@@ -319,21 +319,20 @@ async function runCodeReviewPipeline(
     });
     const staticFindingsDigest = formatStaticFindingsDigestForPrompt(combinedStaticPreview);
 
-    // CONCEPT: Hybrid Vector RAG — retrieve top-3 relevant repo chunks (Vector + BM25 RRF)
+    // CONCEPT: Hybrid Vector RAG — retrieve top-3 relevant repo chunks (pgvector + BM25 RRF)
     // before prompting the LLM, then index the current sanitized file for future reviews.
-    const ragHits = vectorRagStore.hybridSearch({
+    const ragHits = await vectorRagStore.hybridSearch({
       query: `${payload.filePath}\n${(deltaDecision.deltaPayload || staticResult.sanitizedContext).slice(0, 600)}`,
       repoId: repoKey,
       topK: 3,
     });
     const ragContextPrompt = formatRagContextForPrompt(ragHits);
-    vectorRagStore.upsertDocument({
+    await vectorRagStore.upsertDocument({
       docId: payload.filePath,
       repoId: repoKey,
       filePath: payload.filePath,
       content: staticResult.sanitizedContext,
     });
-    void ragContextPrompt;
 
     let aiSummary = '';
     let aiFindings = [];
@@ -390,7 +389,7 @@ async function runCodeReviewPipeline(
           validFilePaths: riskBudget.includedFiles.length > 0 ? riskBudget.includedFiles : [payload.filePath],
           sanitizedDiff: deltaDecision.deltaPayload || staticResult.sanitizedContext,
           repoArchitectureSummary: repoArch.promptSummary,
-          memoryCapsulePrompt,
+          memoryCapsulePrompt: [memoryCapsulePrompt, ragContextPrompt].filter(Boolean).join('\n\n'),
           staticFindingsDigest,
           scanMode,
           customGuidelines: payload.customGuidelines,
@@ -937,21 +936,20 @@ async function runGitHubTargetReviewPipeline(
     });
     const staticFindingsDigest = formatStaticFindingsDigestForPrompt(combinedStaticPreview);
 
-    // CONCEPT: Hybrid Vector RAG — retrieve top-3 relevant repo chunks (Vector + BM25 RRF)
+    // CONCEPT: Hybrid Vector RAG — retrieve top-3 relevant repo chunks (pgvector + BM25 RRF)
     // before prompting the LLM, then index the current sanitized file for future reviews.
-    const ragHits = vectorRagStore.hybridSearch({
+    const ragHits = await vectorRagStore.hybridSearch({
       query: `${payload.filePath}\n${(deltaDecision.deltaPayload || staticResult.sanitizedContext).slice(0, 600)}`,
       repoId: repoKey,
       topK: 3,
     });
     const ragContextPrompt = formatRagContextForPrompt(ragHits);
-    vectorRagStore.upsertDocument({
+    await vectorRagStore.upsertDocument({
       docId: payload.filePath,
       repoId: repoKey,
       filePath: payload.filePath,
       content: staticResult.sanitizedContext,
     });
-    void ragContextPrompt;
 
     let aiSummary = '';
     let aiFindings = [];
@@ -1045,7 +1043,7 @@ async function runGitHubTargetReviewPipeline(
             : undefined,
           sanitizedRepoConfigs: sanitizedConfigs,
           repoArchitectureSummary: repoArch.promptSummary,
-          memoryCapsulePrompt,
+          memoryCapsulePrompt: [memoryCapsulePrompt, ragContextPrompt].filter(Boolean).join('\n\n'),
           staticFindingsDigest,
           scanMode,
           ciSignals: codeCtx.ciSignals,

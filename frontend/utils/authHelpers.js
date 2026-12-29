@@ -14,8 +14,9 @@ export function deriveUserInitials(raw) {
 }
 
 export function resolveAuthIdentity(params) {
+  const authUser = params.supabaseUser || params.firebaseUser || null;
   const providers = [];
-  if (params.firebaseUser) providers.push('google');
+  if (authUser) providers.push('google');
   if (params.githubUser) providers.push('github');
 
   if (providers.length === 0) {
@@ -29,14 +30,14 @@ export function resolveAuthIdentity(params) {
   }
 
   const displayName =
-    params.firebaseUser?.displayName?.trim() ||
+    authUser?.displayName?.trim() ||
     params.githubUser?.name?.trim() ||
-    (params.firebaseUser?.email ? params.firebaseUser.email.split('@')[0] : '') ||
+    (authUser?.email ? authUser.email.split('@')[0] : '') ||
     params.githubUser?.login ||
     'Workspace User';
 
   const subtitle =
-    params.firebaseUser?.email ||
+    authUser?.email ||
     (params.githubUser?.login ? `@${params.githubUser.login} · GitHub` : 'Signed in');
 
   return {
@@ -72,8 +73,8 @@ export function formatAuthError(error, provider) {
   if (combined.includes('network-request-failed') || combined.includes('failed to fetch')) {
     return 'Network connection interrupted while signing in. Please check your connection and retry.';
   }
-  if (combined.includes('unauthorized-domain')) {
-    return 'This preview domain is not authorized for sign-in yet. Check your Firebase Auth authorized domains.';
+  if (combined.includes('unauthorized-domain') || combined.includes('redirect_uri')) {
+    return 'This preview domain is not authorized for sign-in yet. Check your Supabase Auth Redirect URLs.';
   }
   if (combined.includes('oauth is not configured') || combined.includes('not configured')) {
     return 'GitHub OAuth is not configured on this server yet. Sign in with Google, then add your GitHub app credentials in Integrations.';

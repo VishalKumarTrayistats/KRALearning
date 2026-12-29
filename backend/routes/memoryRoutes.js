@@ -168,42 +168,128 @@ export function createMemoryRouter(
    * - GET  /api/v1/rag/search: Runs RBAC-prefiltered Hybrid Search (Vector Cosine + BM25 RRF).
    * - GET  /api/v1/rag/stats:  Returns vector store capacity and embedding dimensions.
    */
-  router.post('/rag/index', (req, res) => {
-    const { docId, orgId, repoId, filePath, content, allowedRoles } = req.body || {};
-    if (!repoId || !filePath || typeof content !== 'string') {
-      return res.status(400).json({
-        ok: false,
-        error: 'repoId, filePath, and string content are required',
+  router.post('/rag/index', async (req, res, next) => {
+    try {
+      const { docId, orgId, repoId, filePath, content, allowedRoles } = req.body || {};
+      if (!repoId || !filePath || typeof content !== 'string') {
+        return res.status(400).json({
+          ok: false,
+          error: 'repoId, filePath, and string content are required',
+        });
+      }
+      const result = await vectorRagStore.upsertDocument({
+        docId: docId || filePath,
+        orgId: orgId || 'default-org',
+        repoId: String(repoId),
+        filePath: String(filePath),
+        content,
+        allowedRoles: Array.isArray(allowedRoles) ? allowedRoles : undefined,
       });
+      return res.status(201).json({ ok: true, data: result });
+    } catch (err) {
+      return next(err);
     }
-    const result = vectorRagStore.upsertDocument({
-      docId: docId || filePath,
-      orgId: orgId || 'default-org',
-      repoId: String(repoId),
-      filePath: String(filePath),
-      content,
-      allowedRoles: Array.isArray(allowedRoles) ? allowedRoles : undefined,
-    });
-    return res.status(201).json({ ok: true, data: result });
   });
 
-  router.get('/rag/search', (req, res) => {
-    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-    if (!q) {
-      return res.status(400).json({ ok: false, error: 'Query parameter q is required' });
+  router.get('/rag/search', async (req, res, next) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      if (!q) {
+        return res.status(400).json({ ok: false, error: 'Query parameter q is required' });
+      }
+      const results = await vectorRagStore.hybridSearch({
+        query: q,
+        orgId: typeof req.query.orgId === 'string' ? req.query.orgId : 'default-org',
+        repoId: typeof req.query.repoId === 'string' ? req.query.repoId : undefined,
+        userRole: typeof req.query.role === 'string' ? req.query.role : 'Developer',
+        topK: Math.min(20, Math.max(1, Number(req.query.topK || 5))),
+      });
+      return res.json({ ok: true, data: { results, count: results.length } });
+    } catch (err) {
+      return next(err);
     }
-    const results = vectorRagStore.hybridSearch({
-      query: q,
-      orgId: typeof req.query.orgId === 'string' ? req.query.orgId : 'default-org',
-      repoId: typeof req.query.repoId === 'string' ? req.query.repoId : undefined,
-      userRole: typeof req.query.role === 'string' ? req.query.role : 'Developer',
-      topK: Math.min(20, Math.max(1, Number(req.query.topK || 5))),
-    });
-    return res.json({ ok: true, data: { results, count: results.length } });
   });
 
-  router.get('/rag/stats', (_req, res) => {
-    return res.json({ ok: true, data: vectorRagStore.getStats() });
+  router.get('/rag/stats', async (_req, res, next) => {
+    try {
+      const stats = await vectorRagStore.getStats();
+      return res.json({ ok: true, data: stats });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // In-memory fallback when SUPABASE_DB_URL is not configured
+  let fallbackWorkspaceState = null;
+
+  /**
+   * TECHNOLOGY: Supabase PostgreSQL JSONB Persistence (`pg.Pool` + Parameterized SQL)
+   * USE: Stores and retrieves the full workspace state (`repositories`, `pullRequests`,
+   *      `findings`, `reviewHistory`, `settings`, Brain rules) in `app_kv_snapshots`
+   *      using parameterized `$1`/`$2` queries (preventing SQL injection) — replacing
+   *      Firebase Firestore so Supabase is the single source of truth.
+   */
+  router.get('/workspace/state', async (_req, res, next) => {
+    try {
+      if (vectorRagStore.pool) {
+        const result = await vectorRagStore.pool.query(
+          'SELECT payload, updated_at FROM app_kv_snapshots WHERE store_key = $1 LIMIT 1',
+          ['workspace_state'],
+        );
+        return res.json({
+          ok: true,
+          data: {
+            backend: 'supabase_postgres',
+            state: result.rows[0]?.payload || null,
+            updatedAt: result.rows[0]?.updated_at || null,
+          },
+        });
+      }
+      return res.json({
+        ok: true,
+        data: { backend: 'in_memory', state: fallbackWorkspaceState, updatedAt: null },
+      });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  router.put('/workspace/state', async (req, res, next) => {
+    try {
+      const payload = req.body && typeof req.body === 'object' ? req.body : null;
+      if (!payload) {
+        return res.status(400).json({ ok: false, error: 'JSON object body required' });
+      }
+      if (vectorRagStore.pool) {
+        await vectorRagStore.pool.query(
+          `INSERT INTO app_kv_snapshots (store_key, payload, updated_at)
+           VALUES ($1, $2::jsonb, NOW())
+           ON CONFLICT (store_key) DO UPDATE SET
+             payload = EXCLUDED.payload,
+             updated_at = NOW()`,
+          ['workspace_state', JSON.stringify(payload)],
+        );
+        return res.json({ ok: true, data: { backend: 'supabase_postgres', saved: true } });
+      }
+      fallbackWorkspaceState = payload;
+      return res.json({ ok: true, data: { backend: 'in_memory', saved: true } });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  router.delete('/workspace/state', async (_req, res, next) => {
+    try {
+      if (vectorRagStore.pool) {
+        await vectorRagStore.pool.query('DELETE FROM app_kv_snapshots WHERE store_key = $1', [
+          'workspace_state',
+        ]);
+      }
+      fallbackWorkspaceState = null;
+      return res.json({ ok: true, data: { cleared: true } });
+    } catch (err) {
+      return next(err);
+    }
   });
 
   return router;

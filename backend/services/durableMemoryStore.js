@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { Pool } from 'pg';
 import { blobFindingCache } from './blobCacheService.js';
 
 const DEFAULT_MEMORY_FILE = path.join(process.cwd(), '.runtime-memory', 'ai-memory-store.json');
@@ -138,9 +139,86 @@ export class ExternalHttpKvStorageAdapter  {
   }
 }
 
+/**
+ * Supabase PostgreSQL storage adapter (`app_kv_snapshots` in `001_supabase_schema.sql`).
+ * Keeps a fast local atomic shadow copy for synchronous startup reads and mirrors
+ * writes asynchronously to Supabase PostgreSQL.
+ */
+export class SupabasePgStorageAdapter {
+  backendName = 'supabase_postgres';
+  locationLabel = 'supabase:app_kv_snapshots';
+  storeKey;
+  pool;
+  shadowAdapter;
+
+  constructor(params) {
+    this.storeKey = params.storeKey || 'ai_memory_store';
+    this.shadowAdapter = new AtomicFileStorageAdapter(params.shadowFilePath || DEFAULT_MEMORY_FILE);
+    this.pool = new Pool({
+      connectionString: params.connectionString,
+      max: 3,
+      idleTimeoutMillis: 15_000,
+      connectionTimeoutMillis: 10_000,
+    });
+  }
+
+  readSync() {
+    return this.shadowAdapter.readSync();
+  }
+
+  async hydrateFromSupabase() {
+    try {
+      const res = await this.pool.query(
+        'SELECT payload FROM app_kv_snapshots WHERE store_key = $1 LIMIT 1',
+        [this.storeKey],
+      );
+      if (res.rows[0]?.payload && typeof res.rows[0].payload === 'object') {
+        this.shadowAdapter.writeSync(res.rows[0].payload);
+        return res.rows[0].payload;
+      }
+    } catch {
+      // Non-fatal: local shadow copy remains available
+    }
+    return null;
+  }
+
+  writeSync(snapshot) {
+    this.shadowAdapter.writeSync(snapshot);
+    void this.pool
+      .query(
+        `INSERT INTO app_kv_snapshots (store_key, payload, updated_at)
+         VALUES ($1, $2::jsonb, NOW())
+         ON CONFLICT (store_key) DO UPDATE SET
+           payload = EXCLUDED.payload,
+           updated_at = NOW()`,
+        [this.storeKey, JSON.stringify(snapshot)],
+      )
+      .catch(() => {
+        // Shadow copy already persisted atomically; never crash request path
+      });
+  }
+
+  resetSync(removeBackingStore = false) {
+    this.shadowAdapter.resetSync(removeBackingStore);
+  }
+}
+
 export function createDefaultStorageAdapter(options) {
   if (options.storageAdapter) return options.storageAdapter;
   if (options.enableDiskPersistence === false) return new InMemoryStorageAdapter();
+
+  const supabaseUrl = (
+    process.env.SUPABASE_DB_URL ||
+    process.env.PGVECTOR_URL ||
+    process.env.DATABASE_URL ||
+    ''
+  ).trim();
+  if (supabaseUrl && /^postgres(ql)?:\/\//i.test(supabaseUrl)) {
+    return new SupabasePgStorageAdapter({
+      connectionString: supabaseUrl,
+      shadowFilePath: options.filePath || DEFAULT_MEMORY_FILE,
+    });
+  }
 
   const remoteUrl = (process.env.MEMORY_STORE_URL || '').trim();
   if (remoteUrl && isAllowedExternalStoreUrl(remoteUrl)) {
@@ -186,6 +264,24 @@ export class DurableMemoryStore {
     this.maxDecisionsPerRepo = Math.max(5, options.maxDecisionsPerRepo ?? DEFAULT_MAX_DECISIONS_PER_REPO);
     this.adapter = createDefaultStorageAdapter(options);
     this.loadFromAdapter();
+  }
+
+  /**
+   * Hydrates in-memory state from Supabase PostgreSQL on startup so the server
+   * always serves the latest persisted DB state rather than stale local files.
+   */
+  async hydrate() {
+    if (typeof this.adapter?.hydrateFromSupabase === 'function') {
+      const remote = await this.adapter.hydrateFromSupabase();
+      if (remote) {
+        this.capsulesByRepo.clear();
+        this.decisionsByRepo.clear();
+        this.schedules.clear();
+        this.keyCooldowns.clear();
+        this.blobCacheEntries = [];
+        this.loadFromAdapter();
+      }
+    }
   }
 
   touchLru(map, key, value, enforceCap = true) {

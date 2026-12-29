@@ -15,10 +15,15 @@ export function sanitizeFirestoreId(raw) {
   return cleaned || `id-${Date.now()}`;
 }
 
+/**
+ * TEMPORARY SESSION CACHE ONLY — NOT A DATABASE.
+ * Permanent storage lives exclusively in Supabase PostgreSQL (`app_kv_snapshots` & `rag_document_chunks`).
+ * Domain caches use `sessionStorage` so they vanish automatically when the browser tab closes.
+ */
 export function loadLocalJson(key, fallback) {
   if (typeof window === 'undefined') return fallback;
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = window.sessionStorage.getItem(key);
     if (!raw) return fallback;
     return JSON.parse(raw);
   } catch {
@@ -29,7 +34,7 @@ export function loadLocalJson(key, fallback) {
 export function saveLocalJson(key, value) {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(key, JSON.stringify(value));
+    window.sessionStorage.setItem(key, JSON.stringify(value));
   } catch {
     // Ignore storage quota errors
   }

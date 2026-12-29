@@ -1,12 +1,13 @@
 import crypto from 'crypto';
+import { Pool } from 'pg';
 import { sanitizeUntrustedCode } from '../analyzers/staticAnalyzer.js';
 import { scoreTextRelevance } from './aiOptimizationService.js';
 
 /**
  * ============================================================================
- * CONCEPT: Retrieval-Augmented Generation (RAG), Embeddings & Hybrid Vector Search
+ * CONCEPT: Retrieval-Augmented Generation (RAG), Embeddings & pgvector Hybrid Search
  * ============================================================================
- * What this module implements (using 100% free/local resources by default):
+ * What this module implements (100% free/open-source resources):
  * 1. Chunking with Overlap (`chunkDocumentForRag`): Splits long docs/code into
  *    bounded chunks with line metadata so citations remain exact.
  * 2. Data Protection Before Indexing: Runs `sanitizeUntrustedCode()` BEFORE
@@ -16,14 +17,15 @@ import { scoreTextRelevance } from './aiOptimizationService.js';
  *    - Default (Free/Offline): 128-dim L2-normalized feature-hashed unigram +
  *      bigram dense vector (zero API cost, deterministic, fast in Node.js).
  *    - Optional Cloud (Free Tier): Uses Gemini `text-embedding-004` when
- *      `useRemoteEmbedding: true` and `GEMINI_API_KEY` is configured.
- * 4. RBAC / Tenant Pre-Filtering: Filters by `orgId`, `repoId`, and `allowedRoles`
- *    BEFORE similarity scoring so unauthorized chunks never reach the LLM.
- * 5. Hybrid Search (Vector Cosine Similarity + BM25 Lexical Score via RRF):
- *    Combines semantic vector similarity with exact-keyword BM25 relevance using
- *    Reciprocal Rank Fusion (RRF), solving both conceptual queries and exact
- *    identifier/error-code lookups.
- * 6. Prompt Grounding (`formatRagContextForPrompt`): Wraps retrieved chunks in
+ *      `RAG_USE_REMOTE_EMBEDDING=true` and `GEMINI_API_KEY` is configured.
+ * 4. Real PostgreSQL + `pgvector` Storage (`PgVectorRagStore`):
+ *    - Uses `pg.Pool` against `rag_document_chunks` (`002_pgvector_rag.sql`).
+ *    - Executes Hybrid Search in SQL using `<=>` cosine distance (HNSW index)
+ *      + `ts_rank_cd` full-text search (GIN index) + Reciprocal Rank Fusion (RRF),
+ *      with RBAC & tenant pre-filtering (`org_id`, `repo_id`, `allowed_roles`).
+ *    - Automatically falls back to `InMemoryVectorRagStore` when `PGVECTOR_URL`
+ *      is unset or Postgres is offline so local dev & CI never break.
+ * 5. Prompt Grounding (`formatRagContextForPrompt`): Wraps retrieved chunks in
  *    `<retrieved_context>` tags with `[chunkId]` citations.
  */
 
@@ -134,6 +136,10 @@ export function cosineSimilarity(a, b) {
   return denom === 0 ? 0 : dot / denom;
 }
 
+export function formatVectorLiteral(vector) {
+  return `[${vector.map((v) => Number(v || 0)).join(',')}]`;
+}
+
 /**
  * Splits a document or source file into overlapping line-bounded chunks
  * and sanitizes secrets/prompt-injections before indexing.
@@ -229,6 +235,7 @@ export class InMemoryVectorRagStore {
     }
 
     return {
+      backend: 'in_memory_vector_store',
       indexedCount: chunks.length,
       secretsRedacted: chunks.reduce((acc, c) => acc + c.secretsRedacted, 0),
       promptInjectionDetected: chunks.some((c) => c.promptInjectionDetected),
@@ -302,11 +309,224 @@ export class InMemoryVectorRagStore {
 
   getStats() {
     return {
+      backend: 'in_memory_vector_store',
       totalChunks: this.chunks.size,
       maxChunks: this.maxChunks,
       embeddingDims: LOCAL_EMBEDDING_DIMS,
       mode: 'hybrid_vector_plus_bm25_rrf',
     };
+  }
+}
+
+/**
+ * TECHNOLOGY: PostgreSQL + `pgvector` Hybrid Search SQL (HNSW Cosine + GIN Full-Text + RRF)
+ * USE: Runs secure enterprise RAG retrieval in a SINGLE SQL query:
+ *   1. `filtered` CTE: Security-first RBAC/tenant pre-filter (`org_id`, `repo_id`, `allowed_roles`)
+ *      so unauthorized documents NEVER enter the LLM prompt.
+ *   2. `vector_ranked` CTE: Semantic cosine similarity (`1 - (embedding <=> $4::vector)`)
+ *      accelerated by the HNSW index (`002_pgvector_rag.sql`).
+ *   3. `lexical_ranked` CTE: Exact keyword/identifier match via `ts_rank_cd` + GIN `tsvector`.
+ *   4. Final SELECT: Reciprocal Rank Fusion (`1 / (60 + v_rank) + 1 / (60 + l_rank)`)
+ *      merges both rankings so conceptual queries AND exact error codes/symbols score high.
+ */
+export const PGVECTOR_HYBRID_SEARCH_SQL = `
+WITH filtered AS (
+  SELECT chunk_id, doc_id, repo_id, file_path, start_line, end_line, content, embedding, fts_document
+  FROM rag_document_chunks
+  WHERE org_id = $1
+    AND ($2::text IS NULL OR repo_id = $2)
+    AND ($3::text = ANY(allowed_roles))
+),
+vector_ranked AS (
+  SELECT
+    chunk_id,
+    1 - (embedding <=> $4::vector) AS vector_score,
+    ROW_NUMBER() OVER (ORDER BY embedding <=> $4::vector ASC) AS v_rank
+  FROM filtered
+  ORDER BY embedding <=> $4::vector ASC
+  LIMIT $6
+),
+lexical_ranked AS (
+  SELECT
+    chunk_id,
+    ts_rank_cd(fts_document, plainto_tsquery('english', $5)) AS lexical_score,
+    ROW_NUMBER() OVER (ORDER BY ts_rank_cd(fts_document, plainto_tsquery('english', $5)) DESC) AS l_rank
+  FROM filtered
+  WHERE fts_document @@ plainto_tsquery('english', $5)
+  ORDER BY lexical_score DESC
+  LIMIT $6
+)
+SELECT
+  f.chunk_id AS "chunkId",
+  f.doc_id AS "docId",
+  f.repo_id AS "repoId",
+  f.file_path AS "filePath",
+  f.start_line AS "startLine",
+  f.end_line AS "endLine",
+  f.content AS "content",
+  ROUND(COALESCE(v.vector_score, 0)::numeric, 4)::float8 AS "vectorScore",
+  ROUND(COALESCE(l.lexical_score, 0)::numeric, 4)::float8 AS "lexicalScore",
+  ROUND((
+    COALESCE(1.0 / (60 + v.v_rank), 0) +
+    COALESCE(1.0 / (60 + l.l_rank), 0)
+  )::numeric, 6)::float8 AS "rrfScore"
+FROM filtered f
+LEFT JOIN vector_ranked v ON v.chunk_id = f.chunk_id
+LEFT JOIN lexical_ranked l ON l.chunk_id = f.chunk_id
+WHERE v.chunk_id IS NOT NULL OR l.chunk_id IS NOT NULL
+ORDER BY "rrfScore" DESC
+LIMIT $7;
+`.trim();
+
+/**
+ * Real PostgreSQL + `pgvector` RAG store with automatic fallback to `InMemoryVectorRagStore`
+ * when Postgres is unreachable or `PGVECTOR_URL` is not configured.
+ */
+export class PgVectorRagStore {
+  pool;
+  fallbackStore;
+  lastError = null;
+
+  constructor(connectionString, fallbackStore = new InMemoryVectorRagStore()) {
+    this.fallbackStore = fallbackStore;
+    this.pool = connectionString
+      ? new Pool({
+          connectionString,
+          max: 5,
+          idleTimeoutMillis: 15_000,
+          connectionTimeoutMillis: 10_000,
+        })
+      : null;
+  }
+
+  async upsertDocument(params) {
+    // Always keep in-memory fallback warm so transient DB outages degrade gracefully
+    const fallbackResult = this.fallbackStore.upsertDocument(params);
+    if (!this.pool) {
+      return fallbackResult;
+    }
+
+    const chunks = chunkDocumentForRag(params);
+    if (chunks.length === 0) {
+      return {
+        backend: 'pgvector_postgres',
+        indexedCount: 0,
+        secretsRedacted: 0,
+        promptInjectionDetected: false,
+      };
+    }
+
+    const upsertSql = `
+      INSERT INTO rag_document_chunks (
+        chunk_id, org_id, repo_id, doc_id, file_path, start_line, end_line, allowed_roles, content, embedding
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::vector)
+      ON CONFLICT (chunk_id) DO UPDATE SET
+        allowed_roles = EXCLUDED.allowed_roles,
+        content = EXCLUDED.content,
+        embedding = EXCLUDED.embedding,
+        indexed_at = NOW();
+    `;
+
+    try {
+      const client = await this.pool.connect();
+      try {
+        await client.query('BEGIN');
+        for (const chunk of chunks) {
+          const vec = generateLocalEmbedding(`${chunk.filePath}\n${chunk.content}`);
+          await client.query(upsertSql, [
+            chunk.chunkId,
+            chunk.orgId,
+            chunk.repoId,
+            chunk.docId,
+            chunk.filePath,
+            chunk.startLine,
+            chunk.endLine,
+            chunk.allowedRoles,
+            chunk.content,
+            formatVectorLiteral(vec),
+          ]);
+        }
+        await client.query('COMMIT');
+        this.lastError = null;
+        return {
+          backend: 'pgvector_postgres',
+          indexedCount: chunks.length,
+          secretsRedacted: chunks.reduce((acc, c) => acc + c.secretsRedacted, 0),
+          promptInjectionDetected: chunks.some((c) => c.promptInjectionDetected),
+        };
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+      } finally {
+        client.release();
+      }
+    } catch (err) {
+      this.lastError = err instanceof Error ? err.message : String(err);
+      return { ...fallbackResult, pgFallbackReason: this.lastError };
+    }
+  }
+
+  async hybridSearch({
+    query,
+    orgId = 'default-org',
+    repoId,
+    userRole = 'Developer',
+    topK = 5,
+  }) {
+    const cleanQuery = String(query || '').trim();
+    if (!cleanQuery) return [];
+    if (!this.pool) {
+      return this.fallbackStore.hybridSearch({ query: cleanQuery, orgId, repoId, userRole, topK });
+    }
+
+    const queryVec = generateLocalEmbedding(cleanQuery);
+    const safeTopK = Math.max(1, Math.min(20, Number(topK || 5)));
+    const candidateLimit = Math.max(20, safeTopK * 4);
+
+    try {
+      const res = await this.pool.query(PGVECTOR_HYBRID_SEARCH_SQL, [
+        orgId,
+        repoId || null,
+        userRole,
+        formatVectorLiteral(queryVec),
+        cleanQuery,
+        candidateLimit,
+        safeTopK,
+      ]);
+      this.lastError = null;
+      return res.rows;
+    } catch (err) {
+      this.lastError = err instanceof Error ? err.message : String(err);
+      return this.fallbackStore.hybridSearch({ query: cleanQuery, orgId, repoId, userRole, topK: safeTopK });
+    }
+  }
+
+  async getStats() {
+    if (!this.pool) {
+      return this.fallbackStore.getStats();
+    }
+    try {
+      const res = await this.pool.query('SELECT COUNT(*)::int AS total_chunks FROM rag_document_chunks');
+      this.lastError = null;
+      return {
+        backend: 'pgvector_postgres',
+        totalChunks: res.rows[0]?.total_chunks ?? 0,
+        embeddingDims: LOCAL_EMBEDDING_DIMS,
+        mode: 'pgvector_hnsw_plus_gin_tsvector_rrf',
+      };
+    } catch (err) {
+      this.lastError = err instanceof Error ? err.message : String(err);
+      return {
+        ...this.fallbackStore.getStats(),
+        pgFallbackReason: this.lastError,
+      };
+    }
+  }
+
+  async close() {
+    if (this.pool) {
+      await this.pool.end().catch(() => {});
+    }
   }
 }
 
@@ -322,4 +542,6 @@ export function formatRagContextForPrompt(results) {
   return `<retrieved_context>\n${blocks.join('\n---\n')}\n</retrieved_context>`;
 }
 
-export const vectorRagStore = new InMemoryVectorRagStore();
+export const vectorRagStore = new PgVectorRagStore(
+  process.env.SUPABASE_DB_URL || process.env.PGVECTOR_URL || process.env.DATABASE_URL || '',
+);

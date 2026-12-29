@@ -20,7 +20,7 @@ export default defineConfig(() => {
         output: {
           manualChunks(id) {
             if (!id.includes('node_modules')) return undefined;
-            if (id.includes('firebase')) return 'vendor-firebase';
+            if (id.includes('@supabase')) return 'vendor-supabase';
             if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts';
             if (id.includes('prismjs')) return 'vendor-prism';
             if (id.includes('framer-motion') || id.includes('/motion/') || id.includes('gsap')) {

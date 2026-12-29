@@ -56,8 +56,10 @@ export function createJobRouter(resolveGitHubSessionId) {
   });
 
   /**
-   * GET /api/v1/jobs/:jobId/stream
-   * Server-Sent Events (SSE) progressive stream for a queued/processing review job.
+   * TECHNOLOGY: Server-Sent Events (SSE — `text/event-stream`) for Async AI Streaming
+   * USE: Streams live progress updates (`queued` -> `static_scan` -> `ai_review` -> `completed`)
+   *      from `AsyncReviewQueue` to the browser over one HTTP connection without polling.
+   *      Includes 15s heartbeats to keep proxies alive and cleans up listeners on disconnect.
    */
   router.get('/jobs/:jobId/stream', (req, res) => {
     const jobId = String(req.params.jobId || '').trim();
