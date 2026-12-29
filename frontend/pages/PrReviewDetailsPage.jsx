@@ -51,8 +51,8 @@ import {
   computeCodeDoctor12CategoryCoverage,
   computeCodeDoctorAccuracyScorecard,
 } from '../shared/reviewMemory.js';
-import { BrainScanInsightsPanel } from '../components/brain/BrainScanInsightsPanel.jsx';
 import { CodeDiffViewer } from '../components/review/CodeDiffViewer.jsx';
+import { GitHubHealthDiffViewer } from '../components/review/GitHubHealthDiffViewer.jsx';
 import { DecisionMemoryDrawer } from '../components/review/DecisionMemoryDrawer.jsx';
 import {
   AnalysisStageScene,
@@ -712,383 +712,6 @@ export const PrReviewDetailsPage = () => {
         />
       )}
 
-      {/* Read-Only Advisory Quality Assessment & Context Telemetry Bar */}
-      {mergeGate && !(pr.reviewStatus === 'needs_review' && pr.qualityScore === 0) && (
-        <div
-          className={`bg-base-100 border rounded-xl px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-            mergeGate.status === 'passed' ? 'border-success/30' : 'border-error/30'
-          }`}
-        >
-          <div className="space-y-1 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              {mergeGate.status === 'passed' ? (
-                <ShieldCheck className="w-4 h-4 text-success shrink-0" />
-              ) : (
-                <ShieldAlert className="w-4 h-4 text-error shrink-0" />
-              )}
-              <span
-                className={`text-xs font-bold ${
-                  mergeGate.status === 'passed' ? 'text-success' : 'text-error'
-                }`}
-              >
-                Advisory Readiness: {mergeGate.status === 'passed' ? 'Looks Good' : 'Suggestions Pending'}
-              </span>
-              <span className="text-xs text-base-content/70">
-                {mergeGate.status === 'passed'
-                  ? `Score ${pr.qualityScore}/100 meets threshold (${settings.qualityScoreThreshold}) with no critical/high findings.`
-                  : mergeGate.reasons.join(' · ')}
-              </span>
-            </div>
-
-            {(pr.secondPassApplied ||
-              (pr.contextFilesCount ?? 0) > 0 ||
-              (pr.repoConfigsDetected?.length ?? 0) > 0 ||
-              (pr.ciSignalsCount ?? 0) > 0 ||
-              (pr.filteredLowConfidenceCount ?? 0) > 0 ||
-              (pr.dependencyIssues?.length ?? 0) > 0) && (
-              <div className="flex items-center gap-2 flex-wrap text-[11px] text-base-content/60">
-                {pr.secondPassApplied && (
-                  <span className="text-success font-medium">Two-Pass Verified</span>
-                )}
-                {(pr.contextFilesCount ?? 0) > 0 && (
-                  <span>· {pr.contextFilesCount} full-file context</span>
-                )}
-                {(pr.repoConfigsDetected?.length ?? 0) > 0 && (
-                  <span className="font-mono">
-                    · Configs: {pr.repoConfigsDetected?.slice(0, 3).join(', ')}
-                  </span>
-                )}
-                {(pr.ciSignalsCount ?? 0) > 0 && (
-                  <span>· {pr.ciSignalsCount} CI signal(s)</span>
-                )}
-                {(pr.filteredLowConfidenceCount ?? 0) > 0 && (
-                  <span>· {pr.filteredLowConfidenceCount} low-signal filtered</span>
-                )}
-                {(pr.dependencyIssues?.length ?? 0) > 0 && (
-                  <span className="text-warning font-medium">
-                    · {pr.dependencyIssues?.length} dep/secret/license alert(s)
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-base-content/60 shrink-0">
-            <Shield className="w-3.5 h-3.5 text-base-content/50" />
-            Read-only analysis · No merge/write permissions
-          </span>
-        </div>
-      )}
-
-      {/* Cross-Model Persistent Memory Capsule & Code Doctor Optimization Report Banner */}
-      {!(pr.reviewStatus === 'needs_review' && pr.qualityScore === 0) && (
-        <div
-          data-testid="cross-model-memory-banner"
-          className="bg-base-100 border border-base-300 rounded-xl p-4 space-y-3"
-        >
-          <div className="space-y-3">
-            {/* Row 1: Cross-Model Routing & Memory Transparency Strip + Decision Memory Trigger */}
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-              <div className="flex items-start gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-lg bg-primary/10 border border-primary/25 flex items-center justify-center text-primary shrink-0">
-                  <Cpu className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-bold text-base-content">
-                      Cross-Model Persistent Memory Capsule
-                    </span>
-                    <span aria-hidden="true" className="text-base-content/30">·</span>
-                    <span className="text-[11px] font-semibold text-base-content/80 tabular-nums">
-                      {routingBadge.label}
-                    </span>
-                    <span aria-hidden="true" className="text-base-content/30">·</span>
-                    <span className="text-[11px] font-mono text-base-content/70">
-                      {pr.memoryTelemetry?.servedByModel || settings.defaultModel}
-                      {pr.memoryTelemetry?.servedByKeySlot ? ` · ${pr.memoryTelemetry.servedByKeySlot}` : ''}
-                    </span>
-                    {pr.memoryTelemetry && (
-                      <>
-                        <span aria-hidden="true" className="text-base-content/30">·</span>
-                        <span className="text-[11px] font-semibold text-success tabular-nums">
-                          {pr.memoryTelemetry.savingsPct}% token reduction (~{pr.memoryTelemetry.estimatedTokensSaved} saved)
-                        </span>
-                      </>
-                    )}
-                    {(pr.memoryTelemetry?.blockedContradictionsCount ?? 0) > 0 && (
-                      <>
-                        <span aria-hidden="true" className="text-base-content/30">·</span>
-                        <span
-                          title={pr.memoryTelemetry?.blockedContradictionTitles?.join(', ')}
-                          className="text-[11px] font-semibold text-warning tabular-nums"
-                        >
-                          {pr.memoryTelemetry?.blockedContradictionsCount} flip-flop blocked
-                        </span>
-                      </>
-                    )}
-                  </div>
-                  <p className="text-xs text-base-content/70 mt-1">
-                    Shared across all failover keys with BM25 memory retrieval &amp; line-grounded hallucination filtering. Open{' '}
-                    <strong className="font-semibold text-base-content/90">Decision Memory</strong> to inspect or reset remembered team rules.
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setMemoryDrawerOpen(true)}
-                data-testid="open-decision-memory-btn"
-                className="btn btn-xs bg-primary/10 text-primary hover:bg-primary/20 border-primary/25 rounded-lg gap-1.5 whitespace-nowrap shrink-0 self-start"
-              >
-                <BookOpenCheck className="w-3.5 h-3.5" />
-                Decision Memory ({repoDecisionCount || pr.memoryTelemetry?.adoptedDecisionsCount || 0})
-              </button>
-            </div>
-
-            {/* Row 2: Severity Counters + Diagnostic Toggles */}
-            <div
-              data-testid="code-doctor-report-card"
-              className="pt-3 border-t border-base-200 flex items-center justify-between gap-3 flex-wrap"
-            >
-              <div className="flex items-center gap-2 flex-wrap">
-                <div className="px-2.5 py-1 rounded-lg bg-error/10 border border-error/25 text-center min-w-[74px]">
-                  <div className="text-sm font-bold text-error tabular-nums">{criticalOnlyCount}</div>
-                  <div className="text-[10px] font-semibold text-error uppercase">Critical</div>
-                </div>
-                <div className="px-2.5 py-1 rounded-lg bg-warning/10 border border-warning/30 text-center min-w-[74px]">
-                  <div className="text-sm font-bold text-warning tabular-nums">{highOnlyCount}</div>
-                  <div className="text-[10px] font-semibold text-warning uppercase">High</div>
-                </div>
-                <div className="px-2.5 py-1 rounded-lg bg-primary/10 border border-primary/25 text-center min-w-[74px]">
-                  <div className="text-sm font-bold text-primary tabular-nums">{medCount}</div>
-                  <div className="text-[10px] font-semibold text-primary uppercase">Medium</div>
-                </div>
-                <div className="px-2.5 py-1 rounded-lg bg-success/10 border border-success/25 text-center min-w-[88px]">
-                  <div className="text-sm font-bold text-success tabular-nums">{openFindings.length}</div>
-                  <div className="text-[10px] font-semibold text-success uppercase">Optimizations</div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setShowAccuracyScorecard((prev) => !prev)}
-                  data-testid="toggle-code-doctor-scorecard-btn"
-                  className="btn btn-xs bg-success/10 text-success hover:bg-success/20 border-success/25 rounded-lg whitespace-nowrap"
-                >
-                  {showAccuracyScorecard ? 'Hide Accuracy & Stack' : 'Accuracy & Stack Parameters'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShow12Categories((prev) => !prev)}
-                  data-testid="toggle-code-doctor-12-categories-btn"
-                  className="btn btn-xs bg-primary/10 text-primary hover:bg-primary/20 border-primary/25 rounded-lg whitespace-nowrap"
-                >
-                  {show12Categories ? 'Hide 12 Categories' : '12-Category Diagnostic'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowOptimizationMatrix((prev) => !prev)}
-                  data-testid="toggle-code-doctor-matrix-btn"
-                  className="btn btn-xs bg-base-200 text-base-content/80 hover:bg-base-300 border-base-300 rounded-lg whitespace-nowrap"
-                >
-                  {showOptimizationMatrix ? 'Hide Code Doctor Matrix' : 'Bad vs Better Matrix'}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {showAccuracyScorecard && (
-            <div
-              data-testid="code-doctor-accuracy-scorecard"
-              className="pt-3 border-t border-base-300 space-y-3"
-            >
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <p className="text-xs font-bold text-base-content">
-                  Code Doctor Accuracy, Token Efficiency &amp; Enterprise Stack Parameter Checklist (Node · MSSQL · RabbitMQ · React)
-                </p>
-                <span className="text-[11px] font-medium text-base-content/60">
-                  0-Token Static Engine offloads deterministic checks before calling AI · Function-boundary slicing preserves enclosing context
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <div className="p-2.5 rounded-lg bg-base-200 border border-base-300">
-                  <div className="text-[11px] font-medium text-base-content/60">Detection Recall</div>
-                  <div className="text-base font-bold text-success tabular-nums mt-0.5">
-                    {accuracyScorecard.recallPct}%
-                  </div>
-                  <div className="text-[10px] text-base-content/60">
-                    Expected benchmark patterns caught
-                  </div>
-                </div>
-                <div className="p-2.5 rounded-lg bg-base-200 border border-base-300">
-                  <div className="text-[11px] font-medium text-base-content/60">Signal Precision</div>
-                  <div className="text-base font-bold text-primary tabular-nums mt-0.5">
-                    {accuracyScorecard.precisionPct}%
-                  </div>
-                  <div className="text-[10px] text-base-content/60">
-                    0 style preferences inflated to critical
-                  </div>
-                </div>
-                <div className="p-2.5 rounded-lg bg-base-200 border border-base-300">
-                  <div className="text-[11px] font-medium text-base-content/60">0-Token Static Offloaded</div>
-                  <div className="text-base font-bold text-base-content tabular-nums mt-0.5">
-                    {accuracyScorecard.staticOffloadedCount} issue(s)
-                  </div>
-                  <div className="text-[10px] text-base-content/60">
-                    + {accuracyScorecard.aiDeepFindingsCount} deep AI logic finding(s)
-                  </div>
-                </div>
-                <div className="p-2.5 rounded-lg bg-base-200 border border-base-300">
-                  <div className="text-[11px] font-medium text-base-content/60">Token Efficiency Ratio</div>
-                  <div className="text-base font-bold text-success tabular-nums mt-0.5">
-                    {accuracyScorecard.findingsPer1kPromptTokens} / 1K tok
-                  </div>
-                  <div className="text-[10px] text-base-content/60">
-                    Actionable findings per 1,000 prompt tokens
-                  </div>
-                </div>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="border-b border-base-300 text-base-content/60 font-semibold">
-                      <th className="py-1.5 pr-3">Stack Area</th>
-                      <th className="py-1.5 px-3">Parameter Checked</th>
-                      <th className="py-1.5 px-3">Target Threshold</th>
-                      <th className="py-1.5 px-3">Status</th>
-                      <th className="py-1.5 pl-3">Diagnostic Verification</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-base-200">
-                    {accuracyScorecard.stackParameters.map((param) => (
-                      <tr key={param.id} className="hover:bg-base-200/60">
-                        <td className="py-1.5 pr-3 font-semibold text-base-content/90 whitespace-nowrap">
-                          {param.stackArea}
-                        </td>
-                        <td className="py-1.5 px-3 font-medium text-base-content whitespace-nowrap">
-                          {param.parameterName}
-                        </td>
-                        <td className="py-1.5 px-3 font-mono text-[11px] text-base-content/70">
-                          {param.targetThreshold}
-                        </td>
-                        <td className="py-1.5 px-3 whitespace-nowrap">
-                          <span
-                            className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded border ${
-                              param.status === 'failed'
-                                ? 'bg-error/10 text-error border-error/25'
-                                : param.status === 'warning'
-                                  ? 'bg-warning/10 text-warning border-warning/30'
-                                  : 'bg-success/10 text-success border-success/25'
-                            }`}
-                          >
-                            {param.status === 'passed' ? 'Passed' : 'Issue Detected'}
-                          </span>
-                        </td>
-                        <td className="py-1.5 pl-3 text-[11px] text-base-content/70">
-                          {param.detail}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {show12Categories && (
-            <div
-              data-testid="code-doctor-12-category-grid"
-              className="pt-3 border-t border-base-300 space-y-2.5"
-            >
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <p className="text-xs font-bold text-base-content">
-                  12 Code Doctor Diagnostic Categories (Real-Time PR Coverage)
-                </p>
-                <span className="text-[11px] font-medium text-base-content/60">
-                  Distinguishes Security Vulnerabilities · Performance Bottlenecks · Actual Bugs · Architecture · Code Quality · Style Preferences
-                </span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                {categoryCoverage.map((cat) => {
-                  const isCriticalOrHigh =
-                    cat.highestSeverity === 'critical' || cat.highestSeverity === 'high';
-                  const isMedOrLow =
-                    cat.highestSeverity === 'medium' ||
-                    cat.highestSeverity === 'low' ||
-                    cat.highestSeverity === 'informational';
-
-                  return (
-                    <div
-                      key={cat.id}
-                      className={`p-2.5 rounded-lg border text-xs ${
-                        isCriticalOrHigh
-                          ? 'bg-error/5 border-error/25'
-                          : isMedOrLow
-                            ? 'bg-warning/5 border-warning/30'
-                            : 'bg-base-200/70 border-base-300'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="font-bold text-base-content">
-                          {cat.number}. {cat.name}
-                        </span>
-                        <span
-                          className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded border tabular-nums ${
-                            cat.highestSeverity === 'critical'
-                              ? 'bg-error/15 text-error border-error/30'
-                              : cat.highestSeverity === 'high'
-                                ? 'bg-error/10 text-error border-error/25'
-                                : isMedOrLow
-                                  ? 'bg-warning/10 text-warning border-warning/30'
-                                  : 'bg-success/10 text-success border-success/25'
-                          }`}
-                        >
-                          {cat.highestSeverity === 'passed'
-                            ? 'Passed'
-                            : `${cat.openIssuesCount} · ${cat.highestSeverity}`}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-base-content/60 mt-1 line-clamp-2">
-                        {cat.focusPoints.join(' · ')}
-                      </p>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {showOptimizationMatrix && (
-            <div className="pt-2 border-t border-base-300 overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-base-300 text-base-content/60 font-semibold">
-                    <th className="py-1.5 pr-3">Area</th>
-                    <th className="py-1.5 px-3 text-error">Bad Approach (Detected by Code Doctor)</th>
-                    <th className="py-1.5 pl-3 text-success">Better Production Approach</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-base-200">
-                  {CODE_DOCTOR_OPTIMIZATION_MATRIX.map((row) => (
-                    <tr key={row.area} className="hover:bg-base-200/60">
-                      <td className="py-1.5 pr-3 font-semibold text-base-content/90 whitespace-nowrap">{row.area}</td>
-                      <td className="py-1.5 px-3 text-base-content/70 font-mono text-[11px]">{row.badApproach}</td>
-                      <td className="py-1.5 pl-3 text-base-content/90 font-mono text-[11px]">{row.betterApproach}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Technology Brain Routing & Post-Scan Enhancement Tips */}
-      {pr.brainInsights && <BrainScanInsightsPanel insights={pr.brainInsights} />}
-
       {/* Unified Section Tabs + Desktop Split View Toggle */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5 border-b border-base-300">
         <div
@@ -1197,6 +820,90 @@ export const PrReviewDetailsPage = () => {
           </button>
         </div>
       </div>
+
+      {!splitView && activeTab === 'ai_review' && (
+        <div className="space-y-4">
+      {/* Read-Only Advisory Quality Assessment & Context Telemetry Bar */}
+      {mergeGate && !(pr.reviewStatus === 'needs_review' && pr.qualityScore === 0) && (
+        <div
+          className={`bg-base-100 border rounded-xl px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            mergeGate.status === 'passed' ? 'border-success/30' : 'border-error/30'
+          }`}
+        >
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              {mergeGate.status === 'passed' ? (
+                <ShieldCheck className="w-4 h-4 text-success shrink-0" />
+              ) : (
+                <ShieldAlert className="w-4 h-4 text-error shrink-0" />
+              )}
+              <span
+                className={`text-xs font-bold ${
+                  mergeGate.status === 'passed' ? 'text-success' : 'text-error'
+                }`}
+              >
+                Advisory Readiness: {mergeGate.status === 'passed' ? 'Looks Good' : 'Suggestions Pending'}
+              </span>
+              <span className="text-xs text-base-content/70">
+                {mergeGate.status === 'passed'
+                  ? `Score ${pr.qualityScore}/100 meets threshold (${settings.qualityScoreThreshold}) with no critical/high findings.`
+                  : mergeGate.reasons.join(' · ')}
+              </span>
+            </div>
+
+            {(pr.secondPassApplied ||
+              (pr.contextFilesCount ?? 0) > 0 ||
+              (pr.repoConfigsDetected?.length ?? 0) > 0 ||
+              (pr.ciSignalsCount ?? 0) > 0 ||
+              (pr.filteredLowConfidenceCount ?? 0) > 0 ||
+              (pr.dependencyIssues?.length ?? 0) > 0) && (
+              <div className="flex items-center gap-2 flex-wrap text-[11px] text-base-content/60">
+                {pr.secondPassApplied && (
+                  <span className="text-success font-medium">Two-Pass Verified</span>
+                )}
+                {(pr.contextFilesCount ?? 0) > 0 && (
+                  <span>· {pr.contextFilesCount} full-file context</span>
+                )}
+                {(pr.repoConfigsDetected?.length ?? 0) > 0 && (
+                  <span className="font-mono">
+                    · Configs: {pr.repoConfigsDetected?.slice(0, 3).join(', ')}
+                  </span>
+                )}
+                {(pr.ciSignalsCount ?? 0) > 0 && (
+                  <span>· {pr.ciSignalsCount} CI signal(s)</span>
+                )}
+                {(pr.filteredLowConfidenceCount ?? 0) > 0 && (
+                  <span>· {pr.filteredLowConfidenceCount} low-signal filtered</span>
+                )}
+                {(pr.dependencyIssues?.length ?? 0) > 0 && (
+                  <span className="text-warning font-medium">
+                    · {pr.dependencyIssues?.length} dep/secret/license alert(s)
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-base-content/60 shrink-0">
+            <Shield className="w-3.5 h-3.5 text-base-content/50" />
+            Read-only analysis · No merge/write permissions
+          </span>
+        </div>
+      )}
+
+      {/* Technology Brain Routing & Post-Scan Enhancement Tips */}
+      {pr.brainInsights && (
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2 bg-base-100 border border-base-300 rounded-xl text-xs">
+          <span className="text-base-content/75">
+            <strong className="text-base-content">Brain Rules Applied:</strong>{' '}
+            {pr.brainInsights.matchedRulesCount ?? pr.brainInsights.activatedRuleCount ?? 0} active rules across{' '}
+            {(pr.brainInsights.routedTechnologies || []).map((t) => t.name || t).join(', ') || 'this PR'}
+          </span>
+        </div>
+      )}
+
+        </div>
+      )}
 
       {/* Split View Workspace: Side-by-Side Diff (Left) + Findings Triage (Right) */}
       {splitView ? (
@@ -1329,9 +1036,10 @@ export const PrReviewDetailsPage = () => {
       ) : (
       /* Main 2-Column Content */
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left Main Area (8 cols) */}
-        <div className="lg:col-span-8 space-y-5">
-          {/* 4-Metric Strip */}
+        {/* Left Main Area (12 cols on Files Changed like GitHub, 8 cols otherwise) */}
+        <div className={activeTab === 'files' ? 'lg:col-span-12 space-y-5' : 'lg:col-span-8 space-y-5'}>
+          {/* 4-Metric Strip (hidden on Files Changed so the GitHub diff gets full width) */}
+          {activeTab !== 'files' && (
           <div className="bg-base-100 border border-base-300 rounded-xl p-5 grid grid-cols-2 sm:grid-cols-4 gap-5">
             <div>
               <div className="flex items-center gap-1 text-xs font-medium text-base-content/60">
@@ -1404,6 +1112,7 @@ export const PrReviewDetailsPage = () => {
               </p>
             </div>
           </div>
+          )}
 
           {/* Tab 1: Findings & Code Suggestions (Single non-duplicated list) */}
           {activeTab === 'ai_review' && (
@@ -2029,21 +1738,21 @@ export const PrReviewDetailsPage = () => {
           )}
 
           {activeTab === 'files' && (
-            <CodeDiffViewer
-              prId={pr.id}
-              files={pr.files}
-              findings={prFindings}
-              isRealGitHubPr={isRealGitHubPr}
-              focusTarget={diffFocusTarget}
-              onClearFocus={() => setDiffFocusTarget(null)}
-              onBackToFindings={() => setActiveTab('ai_review')}
-              onOpenFullFile={(filePath) =>
-                setCodeExplorerTarget({
-                  branch: pr.sourceBranch || 'main',
-                  filePath,
-                })
-              }
-            />
+            <div className="space-y-4">
+              <GitHubHealthDiffViewer
+                audit={{ files: pr.files || [], findings: prFindings }}
+                onBrowseRepo={
+                  pr.repoFullName?.includes('/')
+                    ? (filePath) =>
+                        setCodeExplorerTarget({
+                          branch: pr.sourceBranch || 'main',
+                          filePath,
+                        })
+                    : undefined
+                }
+              />
+
+            </div>
           )}
 
           {activeTab === 'commits' && (
@@ -2099,7 +1808,8 @@ export const PrReviewDetailsPage = () => {
           )}
         </div>
 
-        {/* Right Rail (4 cols) — sticky on desktop so summary & scores stay visible while scrolling */}
+        {/* Right Rail (4 cols) — hidden on Files Changed so the diff uses full width like GitHub */}
+        {activeTab !== 'files' && (
         <aside className="lg:col-span-4 space-y-5 lg:sticky lg:top-20 lg:self-start lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:pr-1">
           {/* Review Summary (Read-Only Analysis & Suggestions) */}
           <div className="bg-base-100 border border-base-300 rounded-xl p-5">
@@ -2174,44 +1884,8 @@ export const PrReviewDetailsPage = () => {
             </div>
           </div>
 
-          {/* Changed Files Summary */}
-          <div className="bg-base-100 border border-base-300 rounded-xl p-5">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-sm font-bold text-base-content">
-                Changed Files ({pr.files.length || pr.filesChanged})
-              </h2>
-              <button
-                type="button"
-                onClick={() => setActiveTab('files')}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
-              >
-                View All
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <div className="space-y-2.5">
-              {pr.files.slice(0, 4).map((f, idx) => (
-                <button
-                  key={f.path || `file-${idx}`}
-                  type="button"
-                  onClick={() =>
-                    handleJumpToDiff({
-                      filePath: f.path,
-                      lineNumber: 1,
-                    })
-                  }
-                  className="w-full text-left flex items-center justify-between gap-2 text-xs py-1.5 px-2 -mx-2 rounded-lg hover:bg-base-200"
-                >
-                  <span className="font-mono text-base-content/80 truncate">{f.path}</span>
-                  <span className="font-mono tabular-nums shrink-0">
-                    <span className="text-success font-semibold">+{f.additions}</span>{' '}
-                    <span className="text-error font-semibold">-{f.deletions}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
         </aside>
+        )}
       </div>
       )}
 

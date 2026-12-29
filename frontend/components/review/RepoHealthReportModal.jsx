@@ -22,6 +22,8 @@ import { useApp } from '../../context/AppContext.jsx';
 import { formatDuration, formatRelativeTime, isSafeHttpUrl, scoreColorClasses } from '../../utils/formatters.js';
 import { SeverityBadge } from '../common/ui.jsx';
 import { BrainScanInsightsPanel } from '../brain/BrainScanInsightsPanel.jsx';
+import { GitHubHealthDiffViewer } from './GitHubHealthDiffViewer.jsx';
+import { RepoCodeExplorerDrawer } from './RepoCodeExplorerDrawer.jsx';
 
 export const RepoHealthReportModal = () => {
   const {
@@ -37,7 +39,8 @@ export const RepoHealthReportModal = () => {
     : null;
 
   const [rescanningMode, setRescanningMode] = useState(null);
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState('files');
+  const [explorerFilePath, setExplorerFilePath] = useState(null);
 
   useEffect(() => {
     if (!audit) return;
@@ -49,7 +52,7 @@ export const RepoHealthReportModal = () => {
   }, [audit, closeRepoAudit]);
 
   useEffect(() => {
-    setActiveTab('overview');
+    setActiveTab('files');
   }, [selectedRepoAuditKey]);
 
   if (!audit) return null;
@@ -87,7 +90,7 @@ export const RepoHealthReportModal = () => {
       onClick={closeRepoAudit}
     >
       <div
-        className="bg-base-100 border border-base-300 rounded-2xl max-w-4xl w-full max-h-[90vh] shadow-2xl overflow-hidden flex flex-col"
+        className="bg-base-100 border border-base-300 rounded-2xl max-w-6xl w-full max-h-[92vh] shadow-2xl overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -198,6 +201,7 @@ export const RepoHealthReportModal = () => {
         >
           {(
             [
+              { id: 'files', label: `Files & Diffs (${audit.files.length})` },
               { id: 'overview', label: 'Overview & Summary' },
               { id: 'findings', label: `Baseline Findings (${openFindings.length})` },
               { id: 'architecture', label: 'Architecture & Dependencies' },
@@ -233,6 +237,17 @@ export const RepoHealthReportModal = () => {
                 <p className="mt-0.5 text-base-content/80">{audit.aiError}</p>
               </div>
             </div>
+          )}
+
+          {activeTab === 'files' && (
+            <GitHubHealthDiffViewer
+              audit={audit}
+              onBrowseRepo={
+                audit.repoFullName?.includes('/')
+                  ? (filePath) => setExplorerFilePath(filePath || '')
+                  : undefined
+              }
+            />
           )}
 
           {activeTab === 'overview' && (
@@ -592,6 +607,15 @@ export const RepoHealthReportModal = () => {
           </button>
         </div>
       </div>
+
+      <RepoCodeExplorerDrawer
+        open={explorerFilePath !== null}
+        repoFullName={audit.repoFullName}
+        initialBranch={audit.branchName || 'main'}
+        initialFilePath={explorerFilePath || undefined}
+        existingFindings={openFindings}
+        onClose={() => setExplorerFilePath(null)}
+      />
     </div>
   );
 };
