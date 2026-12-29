@@ -1,6 +1,0 @@
-{
-  "summary":  "Implementation plan for repo-grouped PR management on the Dashboard, per-branch health checking and scanning on Repositories, actionable code improvement highlights, and an interactive AI Review Coach chat that dismisses false positives, recalculates scores, and saves Global or Repo-specific learned coding rules for future Gemini reviews.",
-  "updatedAt":  "2026-12-09T10:10:34.880290923Z",
-  "requestFeedback":  true,
-  "userFacing":  true
-}

@@ -210,6 +210,71 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["actorUid", "actorName", "action", "targetType", "targetId", "details", "createdAt"]
+    },
+    "BrainTechnology": {
+      "title": "BrainTechnology",
+      "description": "Technology memory profile (e.g., JavaScript, SQL, Node.js, React.js, or custom stacks) used to route review instructions.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 400 },
+        "iconKey": { "type": "string", "enum": ["javascript", "sql", "nodejs", "react", "custom"] },
+        "filePatterns": { "type": "array", "items": { "type": "string" } },
+        "detectionKeywords": { "type": "array", "items": { "type": "string" } },
+        "isCore": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "name", "description", "iconKey", "filePatterns", "detectionKeywords", "isCore", "enabled", "ownerId", "createdAt", "updatedAt"]
+    },
+    "BrainRule": {
+      "title": "BrainRule",
+      "description": "Structured technology-specific review instruction with priority, architectural layers, and bad vs. preferred code examples.",
+      "type": "object",
+      "properties": {
+        "technologyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "instruction": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "priority": { "type": "string", "enum": ["must_enforce", "high", "recommended"] },
+        "targetLayers": { "type": "array", "items": { "type": "string" } },
+        "filePattern": { "type": "string", "maxLength": 240 },
+        "badExample": { "type": "string", "maxLength": 2000 },
+        "goodExample": { "type": "string", "maxLength": 2000 },
+        "enabled": { "type": "boolean" },
+        "source": { "type": "string", "enum": ["starter", "manual", "ai_quick_teach", "scan_tip"] },
+        "timesApplied": { "type": "number" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["technologyId", "title", "instruction", "priority", "targetLayers", "filePattern", "badExample", "goodExample", "enabled", "source", "timesApplied", "ownerId", "createdAt", "updatedAt"]
+    },
+    "BrainEnhancementTip": {
+      "title": "BrainEnhancementTip",
+      "description": "Post-scan suggested instruction that users can promote into their Technology Brain with one click.",
+      "type": "object",
+      "properties": {
+        "technologyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "technologyName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "rationale": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "suggestedInstruction": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "priority": { "type": "string", "enum": ["must_enforce", "high", "recommended"] },
+        "targetLayers": { "type": "array", "items": { "type": "string" } },
+        "filePattern": { "type": "string", "maxLength": 240 },
+        "badExample": { "type": "string", "maxLength": 2000 },
+        "goodExample": { "type": "string", "maxLength": 2000 },
+        "sourceScanLabel": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "evidenceFiles": { "type": "array", "items": { "type": "string" } },
+        "status": { "type": "string", "enum": ["pending", "accepted", "dismissed"] },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["technologyId", "technologyName", "title", "rationale", "suggestedInstruction", "priority", "targetLayers", "filePattern", "badExample", "goodExample", "sourceScanLabel", "evidenceFiles", "status", "ownerId", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -252,6 +317,18 @@
     "/orgs/{orgId}/auditLogs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Append-only governance audit logs readable only by admins."
+    },
+    "/orgs/{orgId}/brainTechnologies/{techId}": {
+      "schema": { "$ref": "#/entities/BrainTechnology" },
+      "description": "Organization-scoped Technology Brain categories (core and custom)."
+    },
+    "/orgs/{orgId}/brainRules/{ruleId}": {
+      "schema": { "$ref": "#/entities/BrainRule" },
+      "description": "Structured technology-specific review instructions taught to the AI."
+    },
+    "/orgs/{orgId}/brainTips/{tipId}": {
+      "schema": { "$ref": "#/entities/BrainEnhancementTip" },
+      "description": "Post-scan Brain enhancement suggestions pending user acceptance or dismissal."
     }
   }
 }

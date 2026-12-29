@@ -265,6 +265,84 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidBrainTechnology(data) {
+      return data.keys().hasAll([
+        'slug', 'name', 'description', 'iconKey', 'filePatterns',
+        'detectionKeywords', 'isCore', 'enabled', 'ownerId', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'slug', 'name', 'description', 'iconKey', 'filePatterns',
+        'detectionKeywords', 'isCore', 'enabled', 'ownerId', 'createdAt', 'updatedAt'
+      ]) &&
+      data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 80 && data.slug.matches('^[a-z0-9_\\-]+$') &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+      data.description is string && data.description.size() <= 400 &&
+      data.iconKey in ['javascript', 'sql', 'nodejs', 'react', 'custom'] &&
+      data.filePatterns is list && data.filePatterns.size() <= 30 && (data.filePatterns.size() == 0 || data.filePatterns[0] is string) &&
+      data.detectionKeywords is list && data.detectionKeywords.size() <= 40 && (data.detectionKeywords.size() == 0 || data.detectionKeywords[0] is string) &&
+      data.isCore is bool &&
+      data.enabled is bool &&
+      isValidId(data.ownerId) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidBrainRule(data) {
+      return data.keys().hasAll([
+        'technologyId', 'title', 'instruction', 'priority', 'targetLayers',
+        'filePattern', 'badExample', 'goodExample', 'enabled', 'source',
+        'timesApplied', 'ownerId', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'technologyId', 'title', 'instruction', 'priority', 'targetLayers',
+        'filePattern', 'badExample', 'goodExample', 'enabled', 'source',
+        'timesApplied', 'ownerId', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.technologyId) &&
+      data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+      data.instruction is string && data.instruction.size() >= 1 && data.instruction.size() <= 2000 &&
+      data.priority in ['must_enforce', 'high', 'recommended'] &&
+      data.targetLayers is list && data.targetLayers.size() <= 15 && (data.targetLayers.size() == 0 || data.targetLayers[0] is string) &&
+      data.filePattern is string && data.filePattern.size() <= 240 &&
+      data.badExample is string && data.badExample.size() <= 2000 &&
+      data.goodExample is string && data.goodExample.size() <= 2000 &&
+      data.enabled is bool &&
+      data.source in ['starter', 'manual', 'ai_quick_teach', 'scan_tip'] &&
+      data.timesApplied is number && data.timesApplied >= 0 && data.timesApplied <= 1000000 &&
+      isValidId(data.ownerId) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidBrainTip(data) {
+      return data.keys().hasAll([
+        'technologyId', 'technologyName', 'title', 'rationale', 'suggestedInstruction',
+        'priority', 'targetLayers', 'filePattern', 'badExample', 'goodExample',
+        'sourceScanLabel', 'evidenceFiles', 'status', 'ownerId', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'technologyId', 'technologyName', 'title', 'rationale', 'suggestedInstruction',
+        'priority', 'targetLayers', 'filePattern', 'badExample', 'goodExample',
+        'sourceScanLabel', 'evidenceFiles', 'status', 'ownerId', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.technologyId) &&
+      data.technologyName is string && data.technologyName.size() >= 1 && data.technologyName.size() <= 80 &&
+      data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+      data.rationale is string && data.rationale.size() >= 1 && data.rationale.size() <= 1200 &&
+      data.suggestedInstruction is string && data.suggestedInstruction.size() >= 1 && data.suggestedInstruction.size() <= 2000 &&
+      data.priority in ['must_enforce', 'high', 'recommended'] &&
+      data.targetLayers is list && data.targetLayers.size() <= 15 && (data.targetLayers.size() == 0 || data.targetLayers[0] is string) &&
+      data.filePattern is string && data.filePattern.size() <= 240 &&
+      data.badExample is string && data.badExample.size() <= 2000 &&
+      data.goodExample is string && data.goodExample.size() <= 2000 &&
+      data.sourceScanLabel is string && data.sourceScanLabel.size() >= 1 && data.sourceScanLabel.size() <= 200 &&
+      data.evidenceFiles is list && data.evidenceFiles.size() <= 20 && (data.evidenceFiles.size() == 0 || data.evidenceFiles[0] is string) &&
+      data.status in ['pending', 'accepted', 'dismissed'] &&
+      isValidId(data.ownerId) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     // 4. Admins collection (Admin-only management)
     match /admins/{adminUid} {
       allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
@@ -492,6 +570,100 @@ service cloud.firestore {
           exists(/databases/$(database)/documents/orgs/$(orgId)) &&
           isOrgMember(orgId);
         allow update, delete: if false;
+      }
+
+      // Technology Brain: Technologies
+      match /brainTechnologies/{techId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(techId) && isOrgMember(orgId);
+        allow list: if isSignedIn() && (isOrgMember(orgId) || resource.data.ownerId == request.auth.uid);
+        allow create: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(techId) &&
+          isValidBrainTechnology(incoming()) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/orgs/$(orgId)) &&
+          isOrgMember(orgId);
+        allow update: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(techId) &&
+          isValidBrainTechnology(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isOrgMember(orgId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'filePatterns', 'detectionKeywords', 'enabled', 'updatedAt']);
+        allow delete: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(techId) &&
+          existing().isCore == false && (
+            isAdmin() ||
+            (isOrgMember(orgId) && existing().ownerId == request.auth.uid)
+          );
+      }
+
+      // Technology Brain: Rules & Instructions
+      match /brainRules/{ruleId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(ruleId) && isOrgMember(orgId);
+        allow list: if isSignedIn() && (isOrgMember(orgId) || resource.data.ownerId == request.auth.uid);
+        allow create: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(ruleId) &&
+          isValidBrainRule(incoming()) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/orgs/$(orgId)) &&
+          isOrgMember(orgId);
+        allow update: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(ruleId) &&
+          isValidBrainRule(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isOrgMember(orgId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'technologyId', 'title', 'instruction', 'priority', 'targetLayers',
+            'filePattern', 'badExample', 'goodExample', 'enabled', 'timesApplied', 'updatedAt'
+          ]);
+        allow delete: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(ruleId) && (
+            isAdmin() ||
+            (isOrgMember(orgId) && existing().ownerId == request.auth.uid)
+          );
+      }
+
+      // Technology Brain: Post-Scan Enhancement Tips
+      match /brainTips/{tipId} {
+        allow get: if isSignedIn() && isValidId(orgId) && isValidId(tipId) && isOrgMember(orgId);
+        allow list: if isSignedIn() && (isOrgMember(orgId) || resource.data.ownerId == request.auth.uid);
+        allow create: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(tipId) &&
+          isValidBrainTip(incoming()) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/orgs/$(orgId)) &&
+          isOrgMember(orgId);
+        allow update: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(tipId) &&
+          isValidBrainTip(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isOrgMember(orgId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isVerified() &&
+          isValidId(orgId) &&
+          isValidId(tipId) && (
+            isAdmin() ||
+            (isOrgMember(orgId) && existing().ownerId == request.auth.uid)
+          );
       }
     }
   }
