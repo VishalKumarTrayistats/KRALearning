@@ -1,0 +1,31 @@
+{
+  "autoInstall": true,
+  "injectEnv": true,
+  "overwriteEnv": false,
+  "sharedEnv": {},
+  "services": [
+    {
+      "name": "backend",
+      "dir": "backend",
+      "script": "dev",
+      "url": "http://localhost:3000",
+      "envFile": "backend/.env",
+      "envExample": "backend/.env.example",
+      "env": {
+        "NODE_ENV": "development",
+        "PORT": "3000",
+        "APP_URL": "http://localhost:3000",
+        "FRONTEND_URL": "http://localhost:5173"
+      }
+    },
+    {
+      "name": "frontend",
+      "dir": "frontend",
+      "script": "dev",
+      "url": "http://localhost:5173",
+      "envFile": "frontend/.env",
+      "envExample": "frontend/.env.example",
+      "env": {}
+    }
+  ]
+}
